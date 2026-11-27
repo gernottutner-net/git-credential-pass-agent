@@ -1,0 +1,2 @@
+# Release-signing keys for git verify-tag; see README.md, "Verifying a release".
+# The key is added here before the first signed release.

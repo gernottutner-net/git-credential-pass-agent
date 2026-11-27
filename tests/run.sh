@@ -220,6 +220,48 @@ t21_scoped_entry_wins_over_plain() {
     helper "$T/a" https gitlab.example.com; assert_has "$OUT" "password=FAKE:good:tok/b"
 }
 
+t22_storing_helper_before_it_hands_over_another_repos_token() {
+    new_repo "$T/a" tok/a
+    new_repo "$T/b" tok/b
+    git config --global credential.helper store
+    git config --global --add credential.helper pass-agent
+    printf 'protocol=https\nhost=github.com\nusername=x-access-token\npassword=FAKE:good:tok/a\n\n' |
+        git -C "$T/a" credential approve
+    fill "$T/b" https github.com
+    assert_has "$OUT" "password=FAKE:good:tok/a" "B gets A's token"
+    # With useHttpPath the stored credential is filed under A's path.
+    git config --global credential.useHttpPath true
+    rm -f "$HOME/.git-credentials"
+    printf 'protocol=https\nhost=github.com\npath=org/a.git\nusername=x-access-token\npassword=FAKE:good:tok/a\n\n' |
+        git -C "$T/a" credential approve
+    fill "$T/b" https github.com path=org/b.git
+    assert_has "$OUT" "password=FAKE:good:tok/b" "useHttpPath"
+}
+
+t23_clone_inside_a_repository_gets_no_token() {
+    need_python
+    mkdir "$T/www"
+    serve_repo "$T/www/r.git"
+    start_server one --serve "$T/www"
+    git config --global "credential.http://127.0.0.1:$PORT_one.helper" pass-agent
+    new_repo "$T/a" tok/a
+    (cd "$T/a" && git clone -q "http://127.0.0.1:$PORT_one/r.git" inner) >/dev/null 2>&1
+    assert_eq "$(cat "$T/one.log")" "" "token sent"
+}
+
+t24_git_calls_store_after_a_successful_authentication() {
+    need_python
+    mkdir "$T/www"
+    serve_repo "$T/www/r.git"
+    start_server one --serve "$T/www"
+    local u="http://127.0.0.1:$PORT_one"
+    git config --global "credential.$u.helper" "!f() { echo \"\$1\" >> \"$T/ops\"; cat >/dev/null; }; f"
+    git config --global --add "credential.$u.helper" pass-agent
+    new_repo "$T/a" tok/a
+    git -C "$T/a" ls-remote "$u/r.git" >/dev/null 2>&1 || fail "ls-remote failed"
+    assert_eq "$(tr '\n' ' ' < "$T/ops")" "get store "
+}
+
 # --- git pass-agent check -----------------------------------------------
 
 # run_check DIR [ARG...]: sets OUT (stdout and stderr) and RC.

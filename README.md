@@ -1,0 +1,275 @@
+<p align="center"><img src="docs/banner.svg" alt="A Git Credential Helper for My Agents" width="100%"></p>
+
+# A Git Credential Helper for My Agents
+
+Hello! This is the git credential helper I built for my cute agents. Their repository tokens live in a pass store of their own, apart from my personal passwords. Is that a good idea? I'm honestly not sure, but it works pretty nicely. If you see a flaw, please open an issue.
+
+`git-credential-pass-agent` is a git credential helper that hands git a token from a [pass](https://www.passwordstore.org/) store: a store of its own, as here, or your only one. The store is pinned in git config, and every repository names its own entry explicitly, optionally bound to one host. It stores nothing, derives nothing, and when it cannot answer it says exactly why. `git pass-agent check` diagnoses a repository's setup without printing a token, which makes it safe to hand to a coding agent.
+
+## Contents
+
+- [What it does](#what-it-does)
+- [Requirements](#requirements)
+- [Install](#install)
+- [Set up a repository](#set-up-a-repository)
+- [Configuration](#configuration)
+- [git pass-agent check](#git-pass-agent-check)
+- [Using it with coding agents](#using-it-with-coding-agents)
+- [Security model and limits](#security-model-and-limits)
+- [Troubleshooting](#troubleshooting)
+- [Compared with pass-git-helper](#compared-with-pass-git-helper)
+- [Verifying a release](#verifying-a-release)
+  - [For the maintainer: setting up the signing key](#for-the-maintainer-setting-up-the-signing-key)
+- [Development](#development)
+- [Licence](#licence)
+
+## What it does
+
+When git needs to authenticate over HTTPS, it asks its credential helpers. This one answers with the first line of a pass entry:
+
+- **The store is pinned** through `credential.passStore` in git config. `PASSWORD_STORE_DIR` is never consulted, so the shell that happened to start git cannot point it at the wrong store.
+- **The entry is named per repository**, with `credential.passEntry`, and should be bound to its host: `credential.https://github.com.passEntry`. Entry names are never derived from the URL or the repository name.
+- **Nothing is stored.** git's `store` and `erase` calls are ignored, so the helper never writes into your store, and two repositories on the same host each get their own token.
+- **Failures are told apart**: no entry configured, store missing, entry missing, entry present but not decryptable (a locked GPG key, with gpg's own message), first line empty. Each goes to stderr; stdout stays empty and git moves on to its next helper or prompt.
+
+The design and the reasons behind each decision are in [docs/design.md](docs/design.md).
+
+## Requirements
+
+- Linux with bash
+- git 2.34 or later
+- pass 1.7 or later, with a store and the GPG key that decrypts it
+
+Nothing beyond that is supported. The test suite also uses python3.
+
+## Install
+
+The whole path, once per machine and once per repository. Blue steps are done by this project's commands, white ones by you:
+
+```mermaid
+flowchart TD
+    subgraph machine["Once per machine"]
+        P["a pass store and its GPG key exist"] --> CL["git clone this repository"]
+        CL --> I["./install.sh github.com<br>copies the scripts and the agent rules,<br>reports what is missing"]
+        I --> R["run the lines it printed:<br>register the host, pin the store"]
+        R --> AR["optional: import AGENT-RULES.md<br>in ~/.claude/CLAUDE.md"]
+        AR --> I2{"./install.sh github.com<br>reports nothing missing?"}
+        I2 -- no --> R
+    end
+    subgraph repo["Once per repository"]
+        T["create a token on the forge,<br>store it with pass insert"] --> Q{"repository<br>already cloned?"}
+        Q -- yes --> E1["git config<br>credential.https://github.com.passEntry &lt;entry&gt;"]
+        Q -- no --> E2["git clone -c<br>credential.https://github.com.passEntry=&lt;entry&gt; &lt;url&gt;"]
+        E1 --> K{"git pass-agent check:<br>all ok?"}
+        E2 --> K
+        K -- no --> FX["follow its fix: lines"]
+        FX --> K
+        K -- yes --> DONE["git push and fetch authenticate"]
+    end
+    I2 -- yes --> T
+
+    classDef tool fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a
+    classDef you fill:#ffffff,stroke:#64748b,color:#1e293b
+    classDef done fill:#d4edda,stroke:#2e7d32,color:#1b4d20
+    class I,I2,K tool
+    class P,CL,R,AR,T,Q,E1,E2,FX you
+    class DONE done
+```
+
+```bash
+git clone https://github.com/gernottutner-net/git-credential-pass-agent.git
+cd git-credential-pass-agent
+./install.sh github.com gitlab.example.com
+```
+
+`install.sh` copies `git-credential-pass-agent` and `git-pass-agent` to `~/.local/bin` and the agent rules to `~/.local/share/git-credential-pass-agent/`. Then it reports what is missing. It never edits your configuration; it prints the commands instead. The hosts you name are the ones it checks registrations for.
+
+Register the helper once per host, not as a bare `credential.helper`, which would run it for every HTTPS remote:
+
+```bash
+git config --global credential.https://github.com.helper pass-agent
+```
+
+If your store is not `~/.password-store` itself, pin it:
+
+```bash
+git config --global credential.passStore ~/.password-store/git
+```
+
+`./install.sh --check` reports whether the installed copies match the checkout, and copies nothing.
+
+## Set up a repository
+
+Look up the entry's name, then name it in the repository, bound to the remote's host:
+
+```bash
+PASSWORD_STORE_DIR="$(git config --type=path --get credential.passStore)" pass ls
+git config credential.https://github.com.passEntry tokens/my-project
+git pass-agent check
+```
+
+A fresh clone takes the entry on the command line, and keeps it in the new repository's config:
+
+```bash
+git clone -c credential.https://github.com.passEntry=tokens/my-project https://github.com/org/my-project.git
+```
+
+`.git/config` is not part of a repository's content, so every new clone needs its entry named again.
+
+## Configuration
+
+All keys are read through git config.
+
+| Key | Meaning | Default |
+|---|---|---|
+| `credential.passStore` | path of the pass store; `~` is expanded | `~/.password-store` |
+| `credential.<url>.passEntry` | entry for requests matching `<url>`, e.g. `https://github.com` | none |
+| `credential.passEntry` | entry for requests to any host: bound to no host | none |
+| `credential.<url>.passUser` or `credential.passUser` | username sent with the token | `x-access-token` |
+
+A scoped key wins over a plain one. A username in git's request (from the remote URL) wins over `passUser`. Set `passUser` where a forge expects a particular username.
+
+The configuration keys may still change before 1.0.0.
+
+## git pass-agent check
+
+Run inside a repository:
+
+```bash
+git pass-agent check            # remote origin
+git pass-agent check upstream   # another remote
+git pass-agent check --offline  # skip the authenticated dry-run push
+```
+
+```
+ok    helper      /home/user/.local/bin/git-credential-pass-agent (0.1.0)
+ok    remote      origin is https://github.com/org/my-project.git
+ok    registered  file:/home/user/.gitconfig (credential.https://github.com.helper)
+ok    helpers     no storing helper applies
+ok    store       /home/user/.password-store/git (credential.passStore)
+ok    entry       tokens/my-project, bound to https://github.com
+ok    decrypts    username x-access-token, token 40 characters
+ok    push        authenticated; dry-run push to main accepted
+```
+
+One line per item, `ok`, `warn`, `FAIL` or `--` (skipped), with a `fix:` line under anything that needs one. It exits 1 if any item fails. It checks:
+
+- which helper git actually runs, and that it is the installed copy
+- that the remote is HTTP(S); an SSH remote does not involve the helper at all
+- the credential helpers that apply to the remote's URL: pass-agent registered, no storing helper, no duplicate
+- the store, and the entry for the remote's host, with a warning when the entry is bound to no host
+- that the entry decrypts, through the helper itself, reporting only the token's length
+- authentication, with `git push --dry-run`, which changes nothing on the remote. `git ls-remote` would prove nothing on a public repository, which answers it anonymously. A token without push rights is reported as a warning, not a failure.
+
+It never prints a token. A remote URL with a password in it fails the check and is shown redacted. Limits: a repository without commits or on a detached HEAD skips the push test, and protected branches are not detected.
+
+## Using it with coding agents
+
+`AGENT-RULES.md` holds seven short rules for agent sessions: on an authentication failure run `git pass-agent check`, show the output and stop; never open the store by hand; never print a token; never change the credential configuration. `install.sh` puts it in `~/.local/share/git-credential-pass-agent/`.
+
+For Claude Code, import it once in your user-level `~/.claude/CLAUDE.md`, so it applies in every project:
+
+```
+@~/.local/share/git-credential-pass-agent/AGENT-RULES.md
+```
+
+Other agents: point them at the same file.
+
+Why this matters: a credential helper's error message decides what its reader does next. An earlier version of this helper reported a locked GPG key as a missing entry. An agent read it literally, went into the store by hand to check the entry, and a token ended up in a session transcript. The messages are precise so that the investigation ends at the helper, and `check` exists so an agent has a safe next step.
+
+## Security model and limits
+
+- **Several repositories on one host** each get their own token, with or without `credential.useHttpPath`, because the helper stores nothing. That stops being true once a storing helper (`store`, `cache`, libsecret and others) is configured for the same host: it records the token this helper handed out and can give it to another repository. Do not add one, and do not run `git credential approve`. `check` flags storing helpers.
+- **Bind entries to their host.** A plain `credential.passEntry` is offered to every registered host that asks from inside the repository: a remote on another registered host, a `git ls-remote <url>` run there, or an HTTP redirect from your remote to another registered host. A scoped `credential.https://github.com.passEntry` is offered to that host only. `-c http.followRedirects=false` also stops the redirect case. The helper does not compare the entry's path in the store with the host, so it works with any store layout.
+- **Outside a repository** there is no entry and the helper answers nothing. A clone run inside a repository gets no token either: git points it at the new repository's config, which has no entry.
+- **Hosts that are not registered** never reach the helper. Neither do SSH remotes.
+- **Exit codes.** The helper exits 0 on every failure. git does not read a helper's exit code as a verdict; a helper with nothing to offer says nothing, and git asks the next one or prompts.
+- **gpg's stderr** is captured apart from the decrypted output, so a gpg warning on a successful decrypt can never become the token.
+
+The tests behind these statements are listed in [docs/design.md](docs/design.md#facts-established-by-testing).
+
+## Troubleshooting
+
+Read the helper's own line first; it names the case.
+
+| Message | Meaning |
+|---|---|
+| `no credential.passEntry for <url>` | The repository names no entry for this host, or you are outside a repository. |
+| `store <path> does not exist` | `credential.passStore` points nowhere. |
+| `no entry <entry> in <store>` | The entry name is wrong, or the store is. If it adds "has no .gpg-id", `credential.passStore` probably points at the parent of your store. |
+| `entry <entry> exists in <store> but did not decrypt` | The GPG key is locked or no pinentry can be reached. gpg's reason follows. Unlock the key from a terminal; do not `pass show` the token to test. |
+| `its first line is empty` | The token belongs on line one of the entry. |
+| `Invalid username or token` from the forge | The helper answered; the token itself is expired, revoked or lacks scope. |
+
+If none of these appears, run `git pass-agent check`. To test the helper by hand without printing the token:
+
+```bash
+printf 'protocol=https\nhost=github.com\n\n' | git credential fill | sed 's/^password=.*/password=<redacted>/'
+```
+
+## Compared with pass-git-helper
+
+[pass-git-helper](https://github.com/languitar/pass-git-helper) has been the established git helper for pass since 2015. Version 5.0.0 added host binding, https-only, request validation and `pass show --`. Both work; they put the configuration in different places.
+
+| | git-credential-pass-agent | pass-git-helper 5.0 |
+|---|---|---|
+| Entry chosen by | git config, per repository, optionally per host | central mapping file, host and path patterns |
+| Fresh clone | needs `-c credential.<url>.passEntry=…` | works if mapped |
+| Outside a repository | answers nothing | answers if mapped |
+| URL spelling | irrelevant | exact match; `.git` and case matter, wildcards can match neighbours |
+| Store | pinned in git config | per mapping section, else `PASSWORD_STORE_DIR` |
+| Locked key vs. missing entry | told apart in words | told apart, less precisely |
+| Runtime | bash, git, pass | Python 3.11 or later, pyxdg |
+
+Use pass-git-helper if you want one central mapping for all repositories and have Python 3.11. Use this one if you want each token named where its repository is configured, no Python, and a check command for agents. On Debian and Ubuntu, the distribution packages of pass-git-helper predate 5.0, and `pass-git-helper` on PyPI is an old 0.3; install 5.0 from its GitHub repository.
+
+## Verifying a release
+
+Release tags are annotated and signed with an SSH key. To verify one:
+
+```bash
+git config gpg.ssh.allowedSignersFile allowed_signers
+git verify-tag v0.1.0
+```
+
+A file in the repository cannot vouch for itself: before trusting the result, compare the key in `allowed_signers` with the signing key GitHub lists for the maintainer at https://api.github.com/users/gtutner/ssh_signing_keys.
+
+### For the maintainer: setting up the signing key
+
+Run these in your own terminal, not through an agent: the passphrase is typed there.
+
+```bash
+# 1. One personal release-signing key, separate from the login key
+ssh-keygen -t ed25519 -C "release signing" -f ~/.ssh/id_ed25519_release_signing
+
+# 2. Register ~/.ssh/id_ed25519_release_signing.pub on GitHub as a
+#    Signing Key: Settings → SSH and GPG keys → New SSH key → Key type: Signing Key.
+
+# 3. In the repository: signing format and key, for tags only.
+#    No commit.gpgsign, no tag.gpgsign: each release is signed explicitly.
+git config gpg.format ssh
+git config user.signingkey ~/.ssh/id_ed25519_release_signing.pub
+
+# 4. allowed_signers, committed, one line:
+#    11791507+gtutner@users.noreply.github.com namespaces="git" ssh-ed25519 AAAA…
+git config gpg.ssh.allowedSignersFile allowed_signers
+
+# 5. Per release, after the release commit
+git tag -s vX.Y.Z -m "X.Y.Z — <name>"
+git verify-tag vX.Y.Z
+```
+
+Keep the key out of the ssh-agent, or add it only briefly (`ssh-add -t 300 ~/.ssh/id_ed25519_release_signing`), so agent sessions cannot sign.
+
+## Development
+
+```bash
+tests/run.sh            # all cases
+tests/run.sh check      # cases whose name contains "check"
+```
+
+The suite runs offline. Every case gets a temporary `HOME`, a stub `pass` that decrypts nothing, fake stores, a deliberately wrong `PASSWORD_STORE_DIR`, and for real git traffic local HTTP servers that hand requests to `git http-backend`. It never touches your real store. Changes are recorded in [CHANGES.md](CHANGES.md).
+
+## Licence
+
+GPL-3.0-or-later; see [LICENSE](LICENSE).

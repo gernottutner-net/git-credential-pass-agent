@@ -7,6 +7,13 @@ All notable changes to this project. Versions follow [semver](https://semver.org
 ### 2026-11-27
 
 #### Added
+- `docs/social-preview.svg` and `docs/social-preview.png` (1280×640) for GitHub's social preview: the robot, title and `check` lines stacked and centred. The PNG is rendered from the SVG with headless Chromium and uploaded by hand under Settings → Social preview.
+- `tools/make-banner.py` generates `docs/banner.svg` (and, with `--layout social`, the social preview) with all text converted to paths from IBM Plex Mono, so the banner needs no font and looks the same on GitHub everywhere. Its build dependencies, fonttools and brotli, are pinned with hashes in `tools/requirements-banner.txt`; the fonts are not part of the repository.
+- `docs/banner.svg`: the README banner, an ASCII robot holding a key beside the title, in the amber terminal style of gernottutner.net.
+- `allowed_signers`, a placeholder until the release-signing key exists.
+- `docs/design.md`: the decisions behind the helper, `check` and `install.sh`, and the facts about git's behaviour, each with the test that backs it.
+- README, titled "A Git Credential Helper for My Agents", with a banner, a personal opening and a flowchart of installation and repository setup. It covers install, repository setup, configuration keys, `check`, use with coding agents, security model and limits, troubleshooting, a comparison with pass-git-helper, and how to verify a signed release.
+- Test cases for three facts the docs state: a storing helper hands one repository's token to another unless `useHttpPath` is set, a clone run inside a repository gets no token, git calls `store` after a successful authentication.
 - Test cases for `install.sh`: copies and modes, `--check` before install and after an in-place change, `~/.gitconfig` left untouched, missing registrations printed, an unpinned store, PATH order, a storing helper, the rules import.
 - `AGENT-RULES.md`: seven rules for agent sessions (run `git pass-agent check` on an authentication failure and stop, never open the store by hand, never print a token, never change the credential configuration, never `git credential approve`, ask from inside the repository, contact no other host from there). `install.sh` installs it to `~/.local/share/git-credential-pass-agent/`.
 - `install.sh [--check] [<host>...]`: installs both scripts to `~/.local/bin` and the agent rules, then reports git and pass versions, PATH order, the store, a global storing helper, the registrations for the hosts given and whether the rules are imported in `~/.claude/CLAUDE.md`. `--check` reports installed copies that are missing or differ, and copies nothing.
@@ -17,6 +24,7 @@ All notable changes to this project. Versions follow [semver](https://semver.org
 - `git-credential-pass-agent`, the helper: answers git's `get` with the first line of a pass entry, from a store pinned in git config and an entry the repository names explicitly.
 
 #### Decisions
+- The banner's text is drawn as glyph outlines rather than with an embedded font: GitHub serves repository files with `Content-Security-Policy: default-src 'none'`, which may block fonts in an SVG.
 - `install.sh` never edits `~/.gitconfig` or `~/.claude/CLAUDE.md`: it prints the lines to add. Hosts are its arguments, not a built-in list.
 - `AGENT-RULES.md` gets no TOC: it is a seven-line file loaded into agent sessions.
 - `check` proves authentication with `git push --dry-run`, not `git ls-remote`: a public repository answers ls-remote anonymously. A rejected push still counts as authenticated; a 403 is reported as "read-only token or no push permission", a warning, not a failure.
