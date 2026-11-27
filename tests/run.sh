@@ -388,6 +388,81 @@ t43_check_version() {
     assert_eq "$(git pass-agent --version)" "git-pass-agent $v"
 }
 
+# --- install.sh -----------------------------------------------------------
+
+# fresh_install [ARG...]: remove the test symlinks, run install.sh. Sets OUT, RC.
+fresh_install() {
+    rm -f "$HOME/.local/bin/"git-*
+    OUT=$("$ROOT/install.sh" "$@" 2>&1); RC=$?
+}
+
+t50_install_copies_and_check_is_in_sync() {
+    git config --global credential.https://github.com.helper pass-agent
+    fresh_install github.com
+    assert_eq "$RC" 0 "$OUT"
+    local f
+    for f in git-credential-pass-agent git-pass-agent; do
+        [ -f "$HOME/.local/bin/$f" ] && [ ! -L "$HOME/.local/bin/$f" ] || fail "$f not copied"
+        assert_eq "$(stat -c %a "$HOME/.local/bin/$f")" 755 "$f mode"
+    done
+    assert_eq "$(stat -c %a "$HOME/.local/share/git-credential-pass-agent/AGENT-RULES.md")" 644
+    assert_has "$OUT" "https://github.com registered"
+    OUT=$("$ROOT/install.sh" --check 2>&1); RC=$?
+    assert_eq "$RC" 0 "$OUT"
+    assert_has "$OUT" "git-pass-agent in sync"
+}
+
+t51_check_before_install_and_after_a_change() {
+    rm -f "$HOME/.local/bin/"git-*
+    OUT=$("$ROOT/install.sh" --check 2>&1); RC=$?
+    assert_eq "$RC" 1
+    assert_has "$OUT" "git-credential-pass-agent NOT INSTALLED"
+    [ ! -e "$HOME/.local/bin/git-credential-pass-agent" ] || fail "--check copied a file"
+    fresh_install
+    echo "# edited in place" >> "$HOME/.local/bin/git-pass-agent"
+    OUT=$("$ROOT/install.sh" --check 2>&1); RC=$?
+    assert_eq "$RC" 1
+    assert_has "$OUT" "git-pass-agent DIFFERS from this checkout"
+}
+
+t52_install_never_edits_gitconfig_and_prints_missing_registrations() {
+    local before
+    git config --global --unset credential.https://gitlab.example.com.helper
+    before=$(sha256sum < "$HOME/.gitconfig")
+    fresh_install github.com gitlab.example.com
+    assert_eq "$(sha256sum < "$HOME/.gitconfig")" "$before" ".gitconfig changed"
+    assert_eq "$RC" 1
+    assert_has "$OUT" "https://gitlab.example.com NOT registered"
+    assert_has "$OUT" "git config --global credential.https://gitlab.example.com.helper pass-agent"
+    assert_lacks "$OUT" "credential.https://github.com.helper pass-agent"
+}
+
+t53_install_warns_about_an_unpinned_store() {
+    git config --global --unset credential.passStore
+    fresh_install
+    assert_has "$OUT" "$HOME/.password-store (default; credential.passStore is not set) has no .gpg-id"
+    assert_has "$OUT" "git config --global credential.passStore <path of the store>"
+}
+
+t54_install_reports_path_and_storing_helper() {
+    ln -s "$ROOT/git-pass-agent" "$T/bin/git-pass-agent"
+    git config --global --add credential.helper cache
+    fresh_install
+    assert_eq "$RC" 1
+    assert_has "$OUT" "git-pass-agent resolves to $T/bin/git-pass-agent, not $HOME/.local/bin/git-pass-agent"
+    assert_has "$OUT" "a storing helper applies to every host: cache"
+    assert_has "$OUT" "pass        1.7.4"
+}
+
+t55_install_reports_the_rules_import() {
+    fresh_install
+    assert_has "$OUT" "@~/.local/share/git-credential-pass-agent/AGENT-RULES.md"
+    mkdir -p "$HOME/.claude"
+    echo "@~/.local/share/git-credential-pass-agent/AGENT-RULES.md" > "$HOME/.claude/CLAUDE.md"
+    fresh_install
+    assert_has "$OUT" "imported    in ~/.claude/CLAUDE.md"
+}
+
 # --- runner -------------------------------------------------------------
 
 filter=${1:-}

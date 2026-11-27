@@ -13,7 +13,8 @@
 
 printf '%s\n' "$*" >> "${PASS_LOG:-/dev/null}"
 
-[ "${1:-}" = show ] || { echo "stub pass: only 'show' is supported" >&2; exit 1; }
+[ "${1:-}" != version ] || { echo '=    v1.7.4    ='; exit 0; }
+[ "${1:-}" = show ] || { echo "stub pass: only 'show' and 'version' are supported" >&2; exit 1; }
 shift
 case "${1:-}" in
     --) shift ;;

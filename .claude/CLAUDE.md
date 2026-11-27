@@ -32,7 +32,7 @@
 - The user signs release tags themself. Never run `git tag` in any form, never handle the signing key or its passphrase, never add it to an agent.
 
 ## Rules
-- All doc files get a TOC, except CHANGES.md and CLAUDE.md.
+- All doc files get a TOC, except CHANGES.md, CLAUDE.md and AGENT-RULES.md.
 - Never automatically commit. Every `git commit`, every push, and every write to the remote issue tracker (issue bodies, comments, labels, state) gets its own explicit ask, with the content shown first — regardless of what was approved earlier in the same task. A "do it" for a task is not a yes for the recorded actions inside it. A yes to a commit includes staging the files shown.
 - Never install or pull external resources automatically.
 - Before every commit: check the consistency of the doc files and the correctness of their TOCs, run the tests, run the leak check, and update CHANGES.md.
