@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Copyright (C) 2026 Gernot Tutner
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Stub `pass` for the test suite. It decrypts nothing. `show` prints
+# FAKE:<store basename>:<entry>, so a test sees which store and entry were
+# used, followed by a metadata line that must never reach git.
+#
+#   LOCKED=1       fail like gpg with a locked key
+#   GPG_WARN=1     print a gpg warning on stderr, then succeed
+#   EMPTY_FIRST=1  first line of the entry is empty
+#
+# Every call is logged to $PASS_LOG.
+
+printf '%s\n' "$*" >> "${PASS_LOG:-/dev/null}"
+
+[ "${1:-}" = show ] || { echo "stub pass: only 'show' is supported" >&2; exit 1; }
+shift
+case "${1:-}" in
+    --) shift ;;
+    -*) echo "stub pass: unknown option $1" >&2; exit 1 ;;
+esac
+entry=${1:?stub pass: no entry}
+store=${PASSWORD_STORE_DIR:-$HOME/.password-store}
+
+[ -f "$store/$entry.gpg" ] || { echo "Error: $entry is not in the password store." >&2; exit 1; }
+if [ "${LOCKED:-0}" = 1 ]; then
+    echo "gpg: decryption failed: No secret key" >&2
+    exit 2
+fi
+[ "${GPG_WARN:-0}" = 1 ] && echo "gpg: WARNING: test warning on a good decrypt" >&2
+if [ "${EMPTY_FIRST:-0}" = 1 ]; then echo; else echo "FAKE:${store##*/}:$entry"; fi
+echo "login: metadata-line"
