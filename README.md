@@ -19,7 +19,6 @@ Hello! This is the git credential helper I built for my cute agents. Their repos
 - [Troubleshooting](#troubleshooting)
 - [Compared with pass-git-helper](#compared-with-pass-git-helper)
 - [Verifying a release](#verifying-a-release)
-  - [For the maintainer: setting up the signing key](#for-the-maintainer-setting-up-the-signing-key)
 - [Development](#development)
 - [Licence](#licence)
 
@@ -234,32 +233,7 @@ git verify-tag v0.1.0
 
 A file in the repository cannot vouch for itself: before trusting the result, compare the key in `allowed_signers` with the signing key GitHub lists for the maintainer at https://api.github.com/users/gtutner/ssh_signing_keys.
 
-### For the maintainer: setting up the signing key
-
-Run these in your own terminal, not through an agent: the passphrase is typed there.
-
-```bash
-# 1. One personal release-signing key, separate from the login key
-ssh-keygen -t ed25519 -C "release signing" -f ~/.ssh/id_ed25519_release_signing
-
-# 2. Register ~/.ssh/id_ed25519_release_signing.pub on GitHub as a
-#    Signing Key: Settings → SSH and GPG keys → New SSH key → Key type: Signing Key.
-
-# 3. In the repository: signing format and key, for tags only.
-#    No commit.gpgsign, no tag.gpgsign: each release is signed explicitly.
-git config gpg.format ssh
-git config user.signingkey ~/.ssh/id_ed25519_release_signing.pub
-
-# 4. allowed_signers, committed, one line:
-#    11791507+gtutner@users.noreply.github.com namespaces="git" ssh-ed25519 AAAA…
-git config gpg.ssh.allowedSignersFile allowed_signers
-
-# 5. Per release, after the release commit
-git tag -s vX.Y.Z -m "X.Y.Z — <name>"
-git verify-tag vX.Y.Z
-```
-
-Keep the key out of the ssh-agent, or add it only briefly (`ssh-add -t 300 ~/.ssh/id_ed25519_release_signing`), so agent sessions cannot sign.
+How releases are made, and the maintainer's key setup, are in [dev/releasing.md](dev/releasing.md).
 
 ## Development
 

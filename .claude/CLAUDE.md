@@ -8,6 +8,7 @@
 ## Context
 - README.md
 - docs/design.md
+- dev/releasing.md
 - CHANGES.md
 
 ## Working rules
@@ -33,7 +34,7 @@
 
 ## Rules
 - All doc files get a TOC, except CHANGES.md, CLAUDE.md and AGENT-RULES.md.
-- Never automatically commit. Every `git commit`, every push, and every write to the remote issue tracker (issue bodies, comments, labels, state) gets its own explicit ask, with the content shown first — regardless of what was approved earlier in the same task. A "do it" for a task is not a yes for the recorded actions inside it. A yes to a commit includes staging the files shown.
+- Never automatically commit. Every `git commit`, every push, every GitHub release (`gh release create` or edit) and every write to the remote issue tracker (issue bodies, comments, labels, state) gets its own explicit ask, with the content shown first — regardless of what was approved earlier in the same task. A "do it" for a task is not a yes for the recorded actions inside it. A yes to a commit includes staging the files shown.
 - Never install or pull external resources automatically.
 - Before every commit: check the consistency of the doc files and the correctness of their TOCs, run the tests, run the leak check, and update CHANGES.md.
 - Put the AI model used in every commit message: one `Co-Authored-By: <model> <noreply@anthropic.com>` line per model that contributed. No other attribution: no `Claude-Session:` trailer or other link to a session.
@@ -43,6 +44,6 @@
 - CHANGES.md bullets carry no date prefix: the `###` heading is the date.
 - CHANGES.md records this project, not the user's workstation. A bug in the helper belongs there. The user's own token, store or key trouble (an expired token, a 401, a locked gpg key) does not.
 - Versions follow semver; stay below 1.0.0 until the configuration keys are stable. The version lives in the scripts' `VERSION=` line and in CHANGES.md.
-- Keep new entries under `## [Unreleased]`; do not bump per change. Bump only when the user explicitly says to cut a release. Then rename `[Unreleased]` to `## [x.y.z] - <date> - <name>` (or `## [x.y.z] - <date>` without a name), leaving the date headings inside it untouched, and open a fresh empty `## [Unreleased]` above it.
-- Cutting a release: the CHANGES.md rename and the `VERSION=` bump go into the release commit, straight on `main`. The user then signs an annotated tag `vx.y.z` on that commit, with the message `x.y.z — <name>`, or `x.y.z` for a release without a name. Push the release commit and its tag together, and only after the user reports the tag is signed. Each push still needs its own ask.
-- Release proposals: when a commit changes the helper, `git pass-agent` or the installer in substance (not typo fixes, doc or rule changes), the commit ask also proposes a release. It names the next patch version (a minor bump only where the change warrants it, with the reason), a short release name drawn from the change (a few words naming the thing that changed, not a sentence), and the tag message. The user accepts, renames or declines. A proposal is not a cut: nothing is renamed or bumped until the user says yes. If declined, the entries stay under `[Unreleased]`.
+- Keep new entries under `## [Unreleased]`; do not bump per change. Bump only when the user explicitly says to cut a release. Then rename `[Unreleased]` to `## [x.y.z] - <date> — <name>` (or `## [x.y.z] - <date>` without a name), leaving the date headings inside it untouched, and open a fresh empty `## [Unreleased]` above it.
+- Cutting a release follows dev/releasing.md: which version, the release commit `Release vX.Y.Z — <name>` straight on `main`, the tag message `vX.Y.Z — <name>`, the GitHub release and the announcement. The user signs the tag; push the release commit and its tag together, only after the user reports the tag is signed. Each push and the GitHub release still need their own ask. Announcements: draft them from the template; the user posts them.
+- Release proposals: when a commit changes the helper, `git pass-agent`, the installer or AGENT-RULES.md in substance (not typo fixes, doc or rule changes), the commit ask also proposes a release. It names the version according to the table in dev/releasing.md, with the reason, a short release name drawn from the change (a few words naming the thing that changed, not a sentence), and the tag message. The user accepts, renames or declines. A proposal is not a cut: nothing is renamed or bumped until the user says yes. If declined, the entries stay under `[Unreleased]`.

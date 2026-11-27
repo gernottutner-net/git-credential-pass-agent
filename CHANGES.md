@@ -7,6 +7,7 @@ All notable changes to this project. Versions follow [semver](https://semver.org
 ### 2026-11-27
 
 #### Added
+- `dev/releasing.md`, adapted from [ansible-agent-sandbox](https://github.com/gernottutner-net/ansible-agent-sandbox): what a tag means, which version for which change (configuration keys, messages, `check` output and agent rules count as behaviour), the release steps with the maintainer signing the tag by hand, GitHub releases and announcements.
 - `docs/social-preview.svg` and `docs/social-preview.png` (1280×640) for GitHub's social preview: the robot, title and `check` lines stacked and centred. The PNG is rendered from the SVG with headless Chromium and uploaded by hand under Settings → Social preview.
 - `tools/make-banner.py` generates `docs/banner.svg` (and, with `--layout social`, the social preview) with all text converted to paths from IBM Plex Mono, so the banner needs no font and looks the same on GitHub everywhere. Its build dependencies, fonttools and brotli, are pinned with hashes in `tools/requirements-banner.txt`; the fonts are not part of the repository.
 - `docs/banner.svg`: the README banner, an ASCII robot holding a key beside the title, in the amber terminal style of gernottutner.net.
@@ -24,6 +25,7 @@ All notable changes to this project. Versions follow [semver](https://semver.org
 - `git-credential-pass-agent`, the helper: answers git's `get` with the first line of a pass entry, from a store pinned in git config and an entry the repository names explicitly.
 
 #### Decisions
+- Releases follow [ansible-agent-sandbox](https://github.com/gernottutner-net/ansible-agent-sandbox): commit `Release vX.Y.Z — <name>`, tag message `vX.Y.Z — <name>`, CHANGES heading `## [x.y.z] - <date> — <name>`, one GitHub release per tag, and the README's install line pinned to the latest tag. The maintainer's signing-key setup moved from the README to `dev/releasing.md`.
 - The banner's text is drawn as glyph outlines rather than with an embedded font: GitHub serves repository files with `Content-Security-Policy: default-src 'none'`, which may block fonts in an SVG.
 - `install.sh` never edits `~/.gitconfig` or `~/.claude/CLAUDE.md`: it prints the lines to add. Hosts are its arguments, not a built-in list.
 - `AGENT-RULES.md` gets no TOC: it is a seven-line file loaded into agent sessions.
