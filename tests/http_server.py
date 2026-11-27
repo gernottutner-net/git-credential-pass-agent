@@ -4,15 +4,17 @@
 """HTTP server for the test suite, bound to 127.0.0.1 on a free port.
 
 Without an Authorization header it answers 401 with WWW-Authenticate: Basic.
-With one, it logs the decoded header to --log and serves files below --serve
-(a bare repository prepared for git's dumb HTTP protocol), or 404.
-With --redirect BASE it answers every request with a 302 to BASE + path.
+With one, it logs the decoded header to --log and, with --serve DIR, passes
+the request to `git http-backend` for the repositories below DIR; else 404.
+--read-only answers pushes with 403 after authentication.
+--redirect BASE answers every request with a 302 to BASE + path.
 The chosen port is written to --port-file once the server listens.
 """
 import argparse
 import base64
 import http.server
 import os
+import subprocess
 
 
 def main():
@@ -20,6 +22,7 @@ def main():
     p.add_argument("--port-file", required=True)
     p.add_argument("--log", required=True)
     p.add_argument("--serve")
+    p.add_argument("--read-only", action="store_true")
     p.add_argument("--redirect")
     a = p.parse_args()
 
@@ -35,7 +38,7 @@ def main():
             self.end_headers()
             self.wfile.write(body)
 
-        def do_GET(self):
+        def handle_any(self):
             if a.redirect:
                 return self.reply(302, [("Location", a.redirect + self.path)])
             auth = self.headers.get("Authorization")
@@ -48,14 +51,40 @@ def main():
                 f.write(f"{self.server.server_port} {auth} {self.path}\n")
             if not a.serve:
                 return self.reply(404)
-            root = os.path.realpath(a.serve)
-            rel = self.path.split("?", 1)[0].lstrip("/")
-            fs = os.path.realpath(os.path.join(root, rel))
-            if not fs.startswith(root + os.sep) or not os.path.isfile(fs):
-                return self.reply(404)
-            with open(fs, "rb") as f:
-                body = f.read()
-            self.reply(200, [("Content-Type", "application/octet-stream")], body)
+            if a.read_only and "git-receive-pack" in self.path:
+                return self.reply(403)
+            self.backend(auth.split(":", 1)[0])
+
+        def backend(self, user):
+            path, _, query = self.path.partition("?")
+            length = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(length) if length else b""
+            env = dict(os.environ,
+                       GIT_PROJECT_ROOT=os.path.realpath(a.serve),
+                       GIT_HTTP_EXPORT_ALL="1",
+                       REQUEST_METHOD=self.command,
+                       PATH_INFO=path,
+                       QUERY_STRING=query,
+                       CONTENT_TYPE=self.headers.get("Content-Type", ""),
+                       CONTENT_LENGTH=str(len(body)),
+                       REMOTE_USER=user,
+                       REMOTE_ADDR="127.0.0.1")
+            out = subprocess.run(["git", "http-backend"], input=body, env=env,
+                                 stdout=subprocess.PIPE, check=False).stdout
+            head, _, payload = out.partition(b"\r\n\r\n")
+            if not _:
+                head, _, payload = out.partition(b"\n\n")
+            code, headers = 200, []
+            for raw in head.decode("latin-1").splitlines():
+                k, _, v = raw.partition(":")
+                if k.lower() == "status":
+                    code = int(v.split()[0])
+                elif k and k.lower() != "content-length":
+                    headers.append((k, v.strip()))
+            self.reply(code, headers, payload)
+
+        do_GET = handle_any
+        do_POST = handle_any
 
     srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
     tmp = a.port_file + ".tmp"

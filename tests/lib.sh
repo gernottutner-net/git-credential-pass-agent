@@ -23,11 +23,11 @@ setup() {
     # Deliberately wrong: the helper must use the store pinned in git config.
     export PASSWORD_STORE_DIR=$T/wrong-store
 
-    mkdir -p "$HOME" "$T/bin"
-    ln -s "$ROOT/git-credential-pass-agent" "$T/bin/"
-    [ -e "$ROOT/git-pass-agent" ] && ln -s "$ROOT/git-pass-agent" "$T/bin/"
+    # The scripts under test sit where install.sh puts them.
+    mkdir -p "$HOME/.local/bin" "$T/bin"
+    ln -s "$ROOT/git-credential-pass-agent" "$ROOT/git-pass-agent" "$HOME/.local/bin/"
     install -m 0755 "$ROOT/tests/stub-pass" "$T/bin/pass"
-    export PATH="$T/bin:$PATH"
+    export PATH="$T/bin:$HOME/.local/bin:$PATH"
     if [ "$(command -v pass)" != "$T/bin/pass" ]; then
         echo "stub pass is not first on PATH; refusing to run" >&2
         exit 1

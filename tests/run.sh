@@ -220,6 +220,174 @@ t21_scoped_entry_wins_over_plain() {
     helper "$T/a" https gitlab.example.com; assert_has "$OUT" "password=FAKE:good:tok/b"
 }
 
+# --- git pass-agent check -----------------------------------------------
+
+# run_check DIR [ARG...]: sets OUT (stdout and stderr) and RC.
+run_check() {
+    local dir=$1; shift
+    OUT=$(cd "$dir" && git pass-agent check "$@" 2>&1)
+    RC=$?
+}
+
+# assert_line STATUS LABEL TEXT: OUT has a line with that status and label
+# that contains TEXT.
+assert_line() {
+    printf '%s\n' "$OUT" | grep -E "^$1 +$2 " | grep -qF -- "$3" ||
+        fail "no line [$1 $2 ...$3...] in:"$'\n'"$OUT"
+}
+
+# smart_clone [SERVER_ARG...]: a served repository, cloned to $T/a with an
+# entry bound to the server's URL. Sets URL.
+smart_clone() {
+    need_python
+    mkdir "$T/www"
+    serve_repo "$T/www/r.git"
+    start_server one --serve "$T/www" "$@"
+    URL="http://127.0.0.1:$PORT_one"
+    git config --global "credential.$URL.helper" pass-agent
+    (cd "$T" && git clone -q -c "credential.$URL.passEntry=tok/a" "$URL/r.git" a) 2>"$T/err" ||
+        fail "clone failed: $(cat "$T/err")"
+}
+
+# github_repo: $T/a with an https://github.com remote and one commit.
+github_repo() {
+    new_repo "$T/a"
+    git -C "$T/a" commit -q --allow-empty -m init
+    git -C "$T/a" remote add origin https://github.com/org/repo.git
+}
+
+t30_check_all_ok() {
+    smart_clone
+    run_check "$T/a"
+    assert_eq "$RC" 0 "$OUT"
+    assert_line ok helper "$HOME/.local/bin/git-credential-pass-agent"
+    assert_line warn remote "plain HTTP"
+    assert_line ok registered "credential.$URL.helper"
+    assert_line ok helpers "no storing helper applies"
+    assert_line ok store "$HOME/.password-store/good (credential.passStore)"
+    assert_line ok entry "tok/a, bound to $URL"
+    assert_line ok decrypts "username x-access-token, token 15 characters"
+    assert_line ok push "dry-run push to main accepted"
+    assert_lacks "$OUT" "FAKE:"
+}
+
+t31_check_unscoped_entry_warns() {
+    smart_clone
+    git -C "$T/a" config --unset "credential.$URL.passEntry"
+    git -C "$T/a" config credential.passEntry tok/a
+    run_check "$T/a"
+    assert_eq "$RC" 0 "$OUT"
+    assert_line warn entry "tok/a is bound to no host"
+    assert_has "$OUT" "fix: git config --unset credential.passEntry && git config credential.$URL.passEntry tok/a"
+    assert_line ok push "accepted"
+}
+
+t32_check_read_only_token() {
+    smart_clone --read-only
+    run_check "$T/a"
+    assert_eq "$RC" 0 "$OUT"
+    assert_line warn push "read-only token or no push permission"
+}
+
+t33_check_ssh_remote() {
+    new_repo "$T/a"
+    git -C "$T/a" remote add origin git@github.com:org/repo.git
+    run_check "$T/a"
+    assert_eq "$RC" 0 "$OUT"
+    assert_line -- remote "not HTTP(S), so the helper is not involved"
+}
+
+t34_check_storing_helper() {
+    github_repo
+    git -C "$T/a" config credential.https://github.com.passEntry tok/a
+    git config --global --add credential.helper store
+    run_check "$T/a" --offline
+    assert_eq "$RC" 1 "$OUT"
+    assert_line FAIL helpers "storing helper 'store' applies"
+    assert_line -- push "skipped"
+}
+
+t35_check_locked_key() {
+    github_repo
+    git -C "$T/a" config credential.https://github.com.passEntry tok/a
+    OUT=$(cd "$T/a" && LOCKED=1 git pass-agent check --offline 2>&1); RC=$?
+    assert_eq "$RC" 1 "$OUT"
+    assert_line FAIL decrypts "the helper returned no token"
+    assert_has "$OUT" "exists in $HOME/.password-store/good but did not decrypt"
+    assert_has "$OUT" "gpg: decryption failed"
+}
+
+t36_check_entry_missing() {
+    github_repo
+    git -C "$T/a" config credential.https://github.com.passEntry tok/zzz
+    run_check "$T/a" --offline
+    assert_eq "$RC" 1 "$OUT"
+    assert_line FAIL entry "no entry tok/zzz in $HOME/.password-store/good"
+    assert_line -- decrypts "skipped"
+}
+
+t37_check_no_entry_and_not_registered() {
+    new_repo "$T/a"
+    git -C "$T/a" remote add origin https://code.example.org/org/repo.git
+    run_check "$T/a" --offline
+    assert_eq "$RC" 1 "$OUT"
+    assert_line FAIL registered "no credential helper pass-agent applies to https://code.example.org"
+    assert_has "$OUT" "fix: git config --global credential.https://code.example.org.helper pass-agent"
+    assert_line FAIL entry "no credential.passEntry for https://code.example.org"
+}
+
+t38_check_duplicate_registration() {
+    github_repo
+    git -C "$T/a" config credential.https://github.com.passEntry tok/a
+    git -C "$T/a" config credential.https://github.com.helper pass-agent
+    run_check "$T/a" --offline
+    assert_eq "$RC" 0 "$OUT"
+    assert_line warn registered "registered 2 times"
+}
+
+t39_check_outside_repository() {
+    mkdir "$T/outside"
+    run_check "$T/outside"
+    assert_eq "$RC" 1 "$OUT"
+    assert_line FAIL repository "not inside a git repository"
+}
+
+t40_check_no_commits() {
+    new_repo "$T/a"
+    git -C "$T/a" remote add origin https://github.com/org/repo.git
+    git -C "$T/a" config credential.https://github.com.passEntry tok/a
+    run_check "$T/a"
+    assert_eq "$RC" 0 "$OUT"
+    assert_line -- push "no commits"
+}
+
+t41_check_other_helper_first_on_path() {
+    github_repo
+    git -C "$T/a" config credential.https://github.com.passEntry tok/a
+    ln -s "$ROOT/git-credential-pass-agent" "$T/bin/git-credential-pass-agent"
+    run_check "$T/a" --offline
+    assert_eq "$RC" 1 "$OUT"
+    assert_line FAIL helper "git runs $T/bin/git-credential-pass-agent"
+}
+
+t42_check_password_in_remote_url_is_not_shown() {
+    new_repo "$T/a"
+    git -C "$T/a" commit -q --allow-empty -m init
+    git -C "$T/a" remote add origin https://u:s3cr3t-in-url@github.com/org/repo.git
+    git -C "$T/a" config credential.https://github.com.passEntry tok/a
+    run_check "$T/a"
+    assert_eq "$RC" 1 "$OUT"
+    assert_line FAIL remote "URL contains a password"
+    assert_lacks "$OUT" "s3cr3t-in-url"
+    assert_line -- push "skipped"
+}
+
+t43_check_version() {
+    local v
+    v=$(sed -n 's/^VERSION=//p' "$ROOT/git-pass-agent")
+    assert_eq "$(git pass-agent --version)" "git-pass-agent $v"
+}
+
 # --- runner -------------------------------------------------------------
 
 filter=${1:-}

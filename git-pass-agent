@@ -1,0 +1,279 @@
+#!/usr/bin/env bash
+# git-pass-agent: companion command of git-credential-pass-agent.
+#
+#   git pass-agent check [--offline] [<remote>]
+#       Read-only diagnosis of one repository's setup, one line per item with
+#       its fix. Never prints a token. Exit 1 if any item fails.
+#   git pass-agent --version
+#
+# https://github.com/gernottutner-net/git-credential-pass-agent
+#
+# Copyright (C) 2026 Gernot Tutner
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+set -uo pipefail
+
+VERSION=0.0.0
+PROG=git-pass-agent
+HELPER=git-credential-pass-agent
+INSTALLED="$HOME/.local/bin/$HELPER"
+
+usage() {
+    cat <<EOF
+usage: git pass-agent check [--offline] [<remote>]
+       git pass-agent --version
+
+check   diagnose the credential setup of the current repository; read-only,
+        never prints a token. <remote> defaults to origin. --offline skips
+        the authenticated dry-run push.
+EOF
+}
+
+failed=0
+line() { printf '%-5s %-11s %s\n' "$1" "$2" "$3"; }
+ok()   { line ok "$1" "$2"; }
+warn() { line warn "$1" "$2"; }
+bad()  { line FAIL "$1" "$2"; failed=1; }
+skip() { line -- "$1" "$2"; }
+fix()  { printf '%-17s fix: %s\n' '' "$1"; }
+
+# matches PATTERN URL: does a credential.<PATTERN>.* key apply to URL?
+# Asks git itself, through --get-urlmatch on a one-entry config file, so the
+# answer follows git's own URL matching. An empty pattern applies everywhere.
+matches() {
+    [ -n "$1" ] || return 0
+    local f rc
+    f=$(mktemp)
+    printf '[credential "%s"]\n\tx = 1\n' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')" > "$f"
+    git config --file "$f" --get-urlmatch credential.x "$2" >/dev/null 2>&1
+    rc=$?
+    rm -f "$f"
+    return $rc
+}
+
+# helper_kind VALUE: pass-agent, storing or other.
+helper_kind() {
+    local base=${1%% *}
+    case "$base" in '!'*) echo other; return ;; esac
+    base=${base##*/}
+    base=${base#git-credential-}
+    case "$base" in
+        pass-agent) echo pass-agent ;;
+        store|cache|libsecret|osxkeychain|wincred|manager|manager-core|gnome-keyring) echo storing ;;
+        *) echo other ;;
+    esac
+}
+
+check() {
+    local offline=0 remote=origin
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --offline) offline=1 ;;
+            -h|--help) usage; exit 0 ;;
+            -*) usage >&2; exit 2 ;;
+            *) remote=$1 ;;
+        esac
+        shift
+    done
+
+    if ! git rev-parse --git-dir >/dev/null 2>&1; then
+        bad repository "not inside a git repository"
+        fix "run it inside the repository, or with git -C <repo> pass-agent check"
+        exit 1
+    fi
+
+    # --- helper ---------------------------------------------------------
+    local path hv
+    path=$(command -v "$HELPER" 2>/dev/null || true)
+    if [ -z "$path" ]; then
+        bad helper "$HELPER is not on PATH; git cannot run it"
+        fix "run install.sh, and put ~/.local/bin on PATH"
+    else
+        hv=$("$path" --version 2>/dev/null | awk '{print $2}')
+        if [ -e "$INSTALLED" ] && [ "$path" != "$INSTALLED" ]; then
+            bad helper "git runs $path, not the installed $INSTALLED"
+            fix "put ~/.local/bin before $(dirname "$path") on PATH, or remove $path"
+        elif [ ! -e "$INSTALLED" ]; then
+            warn helper "$path ($hv), not installed by install.sh in ~/.local/bin"
+        else
+            ok helper "$path ($hv)"
+        fi
+        [ -z "$hv" ] || [ "$hv" = "$VERSION" ] ||
+            warn version "helper $hv, $PROG $VERSION; run install.sh to bring both to one version"
+    fi
+
+    # --- remote ---------------------------------------------------------
+    local url proto rest hostpart cred_url shown
+    if ! url=$(git remote get-url "$remote" 2>/dev/null); then
+        bad remote "no remote named $remote"
+        fix "name the remote: git pass-agent check <remote>"
+        exit 1
+    fi
+    shown=$(printf '%s' "$url" | sed -E 's#://[^/@:]*:[^/@]*@#://<redacted>@#')
+    case "$url" in
+        https://*|http://*) ;;
+        *)
+            skip remote "$remote is $shown: not HTTP(S), so the helper is not involved"
+            exit "$failed"
+            ;;
+    esac
+    proto=${url%%://*}
+    rest=${url#*://}
+    hostpart=${rest%%/*}
+    if [ "$shown" != "$url" ]; then
+        bad remote "$remote's URL contains a password: $shown"
+        fix "git remote set-url $remote <url without user:password@>, then rotate that token"
+        offline=1
+    fi
+    hostpart=${hostpart##*@}
+    cred_url="$proto://$hostpart"
+    if [ "$proto" = http ]; then
+        warn remote "$remote is $shown: plain HTTP, a token would travel unencrypted"
+    else
+        ok remote "$remote is $shown"
+    fi
+
+    # --- helpers that apply to the remote ---------------------------------
+    # In config order (system, global, local, command line); an empty value
+    # resets the list, as it does for git.
+    local origin kv key val sub kind
+    local -a names=() origins=()
+    while IFS= read -r -d '' origin && IFS= read -r -d '' kv; do
+        key=${kv%%$'\n'*}
+        val=${kv#*$'\n'}
+        [ "$val" != "$kv" ] || val=
+        sub=${key#credential.}
+        sub=${sub%.helper}
+        [ "$key" != credential.helper ] || sub=
+        matches "$sub" "$url" || continue
+        if [ -z "$val" ]; then names=(); origins=(); continue; fi
+        names+=("$val"); origins+=("$origin ($key)")
+    done < <(git config --null --show-origin --get-regexp '^credential\.(.*\.)?helper$' 2>/dev/null)
+
+    local i n_agent=0 storing=0 before=
+    for i in "${!names[@]}"; do
+        kind=$(helper_kind "${names[$i]}")
+        case "$kind" in
+            pass-agent) n_agent=$((n_agent + 1)) ;;
+            storing)
+                storing=1
+                bad helpers "storing helper '${names[$i]}' applies, from ${origins[$i]}"
+                fix "remove it for this URL; it records tokens and can hand them to other repositories"
+                ;;
+            other) [ "$n_agent" -gt 0 ] || before="$before ${names[$i]}" ;;
+        esac
+    done
+    if [ "$n_agent" -eq 0 ]; then
+        bad registered "no credential helper pass-agent applies to $cred_url"
+        fix "git config --global credential.$cred_url.helper pass-agent"
+    else
+        for i in "${!names[@]}"; do
+            [ "$(helper_kind "${names[$i]}")" = pass-agent ] || continue
+            ok registered "${origins[$i]}"
+            break
+        done
+        [ "$n_agent" -eq 1 ] ||
+            warn registered "pass-agent is registered $n_agent times for this URL; remove the duplicates"
+        [ -z "$before" ] ||
+            warn registered "runs after:$before; an answer from those wins"
+    fi
+    [ "$storing" -eq 1 ] || ok helpers "no storing helper applies"
+
+    # --- store ----------------------------------------------------------
+    local store src
+    store=$(git config --type=path --get credential.passStore 2>/dev/null || true)
+    if [ -n "$store" ]; then src="credential.passStore"; else store=$HOME/.password-store; src="default"; fi
+    store=${store%/}
+    if [ ! -d "$store" ]; then
+        bad store "$store ($src) does not exist"
+        fix "git config --global credential.passStore <path of the store>"
+    elif [ ! -f "$store/.gpg-id" ]; then
+        warn store "$store ($src) has no .gpg-id; fine only if the entries sit in a sub-store"
+    else
+        ok store "$store ($src)"
+    fi
+
+    # --- entry ----------------------------------------------------------
+    local entry scoped=0 k
+    entry=$(git config --get-urlmatch credential.passEntry "$cred_url" 2>/dev/null || true)
+    while IFS= read -r k; do
+        sub=${k#credential.}
+        sub=${sub%.passentry}
+        [ "$sub" != "$k" ] && matches "$sub" "$cred_url" && scoped=1
+    done < <(git config --name-only --get-regexp '^credential\..+\.passentry$' 2>/dev/null)
+    if [ -z "$entry" ]; then
+        bad entry "no credential.passEntry for $cred_url"
+        fix "git config credential.$cred_url.passEntry <entry>; list entries: PASSWORD_STORE_DIR=$store pass ls"
+    else
+        if [ "$scoped" -eq 1 ]; then
+            ok entry "$entry, bound to $cred_url"
+        else
+            warn entry "$entry is bound to no host: it is offered to every registered host asked from here"
+            fix "git config --unset credential.passEntry && git config credential.$cred_url.passEntry $entry"
+        fi
+        if [ -d "$store" ] && [ ! -f "$store/$entry.gpg" ]; then
+            bad entry "no entry $entry in $store"
+            fix "check the name against: PASSWORD_STORE_DIR=$store pass ls"
+            entry=
+        fi
+    fi
+
+    # --- decrypt, through the helper itself --------------------------------
+    # The answer is parsed in this process and only its length is printed.
+    local answer err user len
+    if [ -n "$entry" ] && [ -n "$path" ]; then
+        err=$(mktemp)
+        answer=$(printf 'protocol=%s\nhost=%s\n\n' "$proto" "$hostpart" | git credential-pass-agent get 2>"$err")
+        len=$(printf '%s\n' "$answer" | awk '/^password=/ { print length($0) - 9 }')
+        user=$(printf '%s\n' "$answer" | sed -n 's/^username=//p')
+        answer=
+        if [ -n "$len" ]; then
+            ok decrypts "username $user, token $len characters"
+        else
+            bad decrypts "the helper returned no token:"
+            sed 's/^/                  /' "$err"
+        fi
+        rm -f "$err"
+    elif [ -n "$path" ]; then
+        skip decrypts "skipped: no entry to decrypt"
+    fi
+
+    # --- authentication against the remote --------------------------------
+    # A dry-run push needs authentication even on a public repository, where
+    # ls-remote would answer anonymously. It changes nothing on the remote.
+    local branch out rc tail_
+    if [ "$offline" -eq 1 ]; then
+        skip push "skipped (--offline or unsafe remote URL)"
+    elif ! git rev-parse -q --verify HEAD >/dev/null; then
+        skip push "skipped: no commits, nothing to push"
+    elif ! branch=$(git symbolic-ref -q --short HEAD); then
+        skip push "skipped: detached HEAD"
+    else
+        out=$(LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_ASKPASS= SSH_ASKPASS= \
+              git -c core.askPass= push --dry-run --no-verify --porcelain \
+              "$remote" "HEAD:refs/heads/$branch" 2>&1)
+        rc=$?
+        tail_=$(printf '%s\n' "$out" | grep -v '^$' | tail -n 1)
+        if [ "$rc" -eq 0 ]; then
+            ok push "authenticated; dry-run push to $branch accepted"
+        elif printf '%s' "$out" | grep -q '\[rejected\]'; then
+            ok push "authenticated; a real push to $branch would be rejected: $tail_"
+        elif printf '%s' "$out" | grep -qiE '403|permission .* denied|not allowed to push'; then
+            warn push "read-only token or no push permission: $tail_"
+        elif printf '%s' "$out" | grep -qiE 'authentication failed|terminal prompts disabled|could not read username|401|invalid username'; then
+            bad push "authentication failed: $tail_"
+            fix "the token is wrong, expired or revoked; replace it in the store"
+        else
+            bad push "dry-run push failed: $tail_"
+        fi
+    fi
+
+    exit "$failed"
+}
+
+case "${1:-}" in
+    check) shift; check "$@" ;;
+    --version) printf '%s %s\n' "$PROG" "$VERSION" ;;
+    -h|--help|help) usage ;;
+    *) usage >&2; exit 2 ;;
+esac
