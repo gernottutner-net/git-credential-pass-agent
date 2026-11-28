@@ -25,7 +25,7 @@ setup() {
 
     # The scripts under test sit where install.sh puts them.
     mkdir -p "$HOME/.local/bin" "$T/bin"
-    ln -s "$ROOT/git-credential-pass-agent" "$ROOT/git-pass-agent" "$HOME/.local/bin/"
+    ln -s "$ROOT/git-credential-gtn-pass-agent" "$ROOT/git-gtn-pass-agent" "$HOME/.local/bin/"
     install -m 0755 "$ROOT/tests/stub-pass" "$T/bin/pass"
     export PATH="$T/bin:$HOME/.local/bin:$PATH"
     if [ "$(command -v pass)" != "$T/bin/pass" ]; then
@@ -42,8 +42,8 @@ setup() {
     git config --global user.email test@example.com
     git config --global init.defaultBranch main
     git config --global credential.passStore '~/.password-store/good'
-    git config --global credential.https://github.com.helper pass-agent
-    git config --global credential.https://gitlab.example.com.helper pass-agent
+    git config --global credential.https://github.com.helper gtn-pass-agent
+    git config --global credential.https://gitlab.example.com.helper gtn-pass-agent
 }
 
 cleanup() {
@@ -78,7 +78,7 @@ helper() {
     local dir=$1 proto=$2 host=$3; shift 3
     local req
     req=$(printf 'protocol=%s\nhost=%s\n' "$proto" "$host"; printf '%s\n' "$@")
-    OUT=$(cd "$dir" && printf '%s\n\n' "$req" | git-credential-pass-agent get 2>"$T/err")
+    OUT=$(cd "$dir" && printf '%s\n\n' "$req" | git-credential-gtn-pass-agent get 2>"$T/err")
     RC=$?
     ERR=$(cat "$T/err")
 }

@@ -1,7 +1,7 @@
 # Project conventions
 
 ## Your role
-- You maintain and develop `git-credential-pass-agent` (github.com/gernottutner-net/git-credential-pass-agent): a git credential helper that hands git a token from a pinned `pass` store, chosen explicitly per repository, plus `git pass-agent`, its companion command.
+- You maintain and develop `git-credential-pass-agent` (github.com/gernottutner-net/git-credential-pass-agent): a git credential helper that hands git a token from a pinned `pass` store, chosen explicitly per repository, plus `git gtn-pass-agent`, its companion command.
 - This file is part of the public repository. Keep it free of anything private, like the rest of the repo.
 - "The user" is whoever is working with you in the session.
 
@@ -46,4 +46,4 @@
 - Versions follow semver; stay below 1.0.0 until the configuration keys are stable. The version lives in the scripts' `VERSION=` line and in CHANGES.md.
 - Keep new entries under `## [Unreleased]`; do not bump per change. Bump only when the user explicitly says to cut a release. Then rename `[Unreleased]` to `## [x.y.z] - <date> — <name>` (or `## [x.y.z] - <date>` without a name), leaving the date headings inside it untouched, and open a fresh empty `## [Unreleased]` above it.
 - Cutting a release follows dev/releasing.md: which version, the release commit `Release vX.Y.Z — <name>` straight on `main`, the tag message `vX.Y.Z — <name>`, the GitHub release and the announcement. The user signs the tag; push the release commit and its tag together, only after the user reports the tag is signed. Each push and the GitHub release still need their own ask. Announcements: draft them from the template; the user posts them.
-- Release proposals: when a commit changes the helper, `git pass-agent`, the installer or AGENT-RULES.md in substance (not typo fixes, doc or rule changes), the commit ask also proposes a release. It names the version according to the table in dev/releasing.md, with the reason, a short release name drawn from the change (a few words naming the thing that changed, not a sentence), and the tag message. The user accepts, renames or declines. A proposal is not a cut: nothing is renamed or bumped until the user says yes. If declined, the entries stay under `[Unreleased]`.
+- Release proposals: when a commit changes the helper, `git gtn-pass-agent`, the installer or AGENT-RULES.md in substance (not typo fixes, doc or rule changes), the commit ask also proposes a release. It names the version according to the table in dev/releasing.md, with the reason, a short release name drawn from the change (a few words naming the thing that changed, not a sentence), and the tag message. The user accepts, renames or declines. A proposal is not a cut: nothing is renamed or bumped until the user says yes. If declined, the entries stay under `[Unreleased]`.

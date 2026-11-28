@@ -94,7 +94,7 @@ ROBOT = [                         # one column grid; the head centres on column 
 ]
 TITLE = "A Git Credential Helper for My Agents"
 CONSOLE = [
-    [("$", AMBER_DIM, 0), (" git pass-agent check", INK_FAINT, 0)],
+    [("$", AMBER_DIM, 0), (" git gtn-pass-agent check", INK_FAINT, 0)],
     [("  ok   ", OK, 0), ("entry     ", INK_FAINT, 0), ("tokens/my-project, bound to https://github.com", INK, 0)],
     [("  ok   ", OK, 0), ("push      ", INK_FAINT, 0), ("authenticated", INK, 0)],
 ]

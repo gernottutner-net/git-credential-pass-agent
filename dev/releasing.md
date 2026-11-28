@@ -29,7 +29,7 @@ Semver, below 1.0.0 until the configuration keys are stable.
 | Change | Version | Examples |
 |---|---|---|
 | A bug fix, with no change to configuration keys or to behaviour a user would notice | **patch**, 0.1.**1** | a message that names the wrong store; `install.sh` misreporting PATH order |
-| A new feature or configuration key, a behaviour change, or anything that breaks an existing setup (below 1.0, breaking changes are minor too). Behaviour includes the helper's messages and `check`'s output, which people and agents act on. | **minor**, 0.**2**.0 | `git pass-agent setup`; a renamed configuration key; a new `check` item |
+| A new feature or configuration key, a behaviour change, or anything that breaks an existing setup (below 1.0, breaking changes are minor too). Behaviour includes the helper's messages and `check`'s output, which people and agents act on. | **minor**, 0.**2**.0 | `git gtn-pass-agent setup`; a renamed configuration key; a new `check` item |
 | A change to `AGENT-RULES.md` | **minor**: it changes what every agent session is told | a new rule |
 | A fix for an agent rule that was wrong or unsafe | **patch**, released at once | a rule that let an agent print a token |
 | Docs only | **none**: they wait on `main` for the next release | a new explanation; a fixed typo |
@@ -44,7 +44,7 @@ A release is due when `[Unreleased]` holds a fix or a change a user would want, 
 
 1. The changes are in CHANGES.md under `[Unreleased]`.
 2. `tests/run.sh` passes in full, with no case skipped (python3 present), and the leak check from `.claude/CLAUDE.md` is clean.
-3. The new version is in the `VERSION=` line of `git-credential-pass-agent` and `git-pass-agent`, and in the README: the `git clone --branch vX.Y.Z` line under "Install" and the `git verify-tag` example under "Verifying a release".
+3. The new version is in the `VERSION=` line of `git-credential-gtn-pass-agent` and `git-gtn-pass-agent`, and in the README: the `git clone --branch vX.Y.Z` line under "Install" and the `git verify-tag` example under "Verifying a release".
 4. CHANGES.md: `[Unreleased]` becomes `## [x.y.z] - <date> — <name>`, under a fresh empty `[Unreleased]`.
 5. One commit on `main`, subject `Release vX.Y.Z — <name>`. Without a name, the bare version in the heading, the subject and the tag message.
 6. The maintainer signs the tag, by hand in their own terminal, never through an agent:

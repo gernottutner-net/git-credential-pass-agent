@@ -17,7 +17,7 @@ Why git-credential-pass-agent works the way it does. Setup and use are in the [R
   - [gpg's stderr never mixes with the token](#gpgs-stderr-never-mixes-with-the-token)
   - [Only the first line is the token](#only-the-first-line-is-the-token)
   - [No https-only restriction yet](#no-https-only-restriction-yet)
-- [git pass-agent check](#git-pass-agent-check)
+- [git gtn-pass-agent check](#git-gtn-pass-agent-check)
 - [install.sh](#installsh)
 - [Facts established by testing](#facts-established-by-testing)
 
@@ -37,7 +37,7 @@ The second failure that shaped this helper was a message. A helper that reported
 
 ## How git calls a helper
 
-A helper value without a leading `!` or `/` is run as `git credential-<value>`, so `pass-agent` runs `git-credential-pass-agent` from `PATH`. The operation arrives as the first argument: `get` before authentication, `store` after it succeeds, `erase` after it fails [t24]. The request comes on stdin as `key=value` lines up to a blank line:
+A helper value without a leading `!` or `/` is run as `git credential-<value>`, so `gtn-pass-agent` runs `git-credential-gtn-pass-agent` from `PATH`. The operation arrives as the first argument: `get` before authentication, `store` after it succeeds, `erase` after it fails [t24]. The request comes on stdin as `key=value` lines up to a blank line:
 
 ```
 protocol=https
@@ -89,7 +89,7 @@ pass convention puts the secret on line one and metadata below. Only line one is
 
 Answering only for `protocol=https` would be defence in depth, but it needs a configuration key to opt out (the test suite talks plain HTTP to 127.0.0.1), and configuration keys have to be stable before 1.0. The helper runs only for URLs the user registered, and registrations are `https://` in practice. Revisit after 0.1.0.
 
-## git pass-agent check
+## git gtn-pass-agent check
 
 `check` answers the question an agent would otherwise answer by opening the store: why did authentication fail? It is read-only and never prints a token.
 
@@ -100,7 +100,7 @@ Answering only for `protocol=https` would be defence in depth, but it needs a co
 
 ## install.sh
 
-It copies files and reports; it never edits `~/.gitconfig` or `~/.claude/CLAUDE.md` [t52]. Registrations and imports are workstation state, and a script changing them is a repository changing the machine without a decision. Hosts are arguments, not a built-in list. `--check` compares the installed copies with the checkout and copies nothing [t51].
+It copies files and reports; it never edits `~/.gitconfig` or `~/.claude/CLAUDE.md` [t52]. Registrations and imports are workstation state, and a script changing them is a repository changing the machine without a decision. Hosts are arguments, not a built-in list. The installed commands are named `git-credential-gtn-pass-agent` and `git-gtn-pass-agent`, not after the project: `pass-agent` is a name another tool could plausibly use, and the registration holds only a name: git runs the first `git-credential-<name>` in its exec path or on PATH [t25]. It overwrites only earlier copies of this project, recognised by the project URL every file carries [t56]. A file without it, a symlink or a directory at one of the three paths stops the whole install before anything is copied [t57, t58]: a half-installed pair of scripts from two versions would be worse than none. A replaced copy gets no backup; the report shows the old and new version. `--check` compares the installed copies with the checkout and copies nothing [t51].
 
 ## Facts established by testing
 
@@ -113,3 +113,4 @@ On git 2.34.1, with fake stores and tokens:
 - `git clone -c credential.passEntry=<entry> <url>` authenticates and keeps the entry in the new clone's config [t10].
 - A helper's exit code does not abort git [t14].
 - git calls `store` after a successful authentication [t24].
+- A helper registered by name runs as the first `git-credential-<name>` found, in git's exec path before PATH and then in PATH order; further words in the value are passed on before the operation [t25].

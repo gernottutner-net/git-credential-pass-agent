@@ -4,7 +4,9 @@
 
 Hello! This is the git credential helper I built for my cute agents. Their repository tokens live in a pass store of their own, apart from my personal passwords. Is that a good idea? I'm honestly not sure, but it works pretty nicely. If you see a flaw, please open an issue.
 
-`git-credential-pass-agent` is a git credential helper that hands git a token from a [pass](https://www.passwordstore.org/) store: a store of its own, as here, or your only one. The store is pinned in git config, and every repository names its own entry explicitly, optionally bound to one host. It stores nothing, derives nothing, and when it cannot answer it says exactly why. `git pass-agent check` diagnoses a repository's setup without printing a token, which makes it safe to hand to a coding agent.
+`git-credential-pass-agent` is a git credential helper that hands git a token from a [pass](https://www.passwordstore.org/) store: a store of its own, as here, or your only one. The store is pinned in git config, and every repository names its own entry explicitly, optionally bound to one host. It stores nothing, derives nothing, and when it cannot answer it says exactly why. `git gtn-pass-agent check` diagnoses a repository's setup without printing a token, which makes it safe to hand to a coding agent.
+
+The project is called git-credential-pass-agent; the commands it installs carry a `gtn-` prefix, `git-credential-gtn-pass-agent` and `git gtn-pass-agent`, so that they do not clash with another tool of the same name.
 
 ## Contents
 
@@ -13,7 +15,7 @@ Hello! This is the git credential helper I built for my cute agents. Their repos
 - [Install](#install)
 - [Set up a repository](#set-up-a-repository)
 - [Configuration](#configuration)
-- [git pass-agent check](#git-pass-agent-check)
+- [git gtn-pass-agent check](#git-gtn-pass-agent-check)
 - [Using it with coding agents](#using-it-with-coding-agents)
 - [Security model and limits](#security-model-and-limits)
 - [Troubleshooting](#troubleshooting)
@@ -43,34 +45,49 @@ Nothing beyond that is supported. The test suite also uses python3.
 
 ## Install
 
-The whole path, once per machine and once per repository. Blue steps are done by this project's commands, white ones by you:
+The whole path, once per machine and once per repository. Amber steps are done by this project's commands, grey ones by you; filled amber boxes are the files `install.sh` puts in place:
 
 ```mermaid
+%%{init: {"theme": "base", "flowchart": {"wrappingWidth": 320}, "themeVariables": {"fontFamily": "IBM Plex Mono, SFMono-Regular, Menlo, Consolas, DejaVu Sans Mono, monospace", "background": "#12100d", "primaryColor": "#1c1914", "primaryTextColor": "#e8dcc8", "primaryBorderColor": "#7a6f5d", "lineColor": "#cc8b3c", "clusterBkg": "#12100d", "clusterBorder": "#4c4438", "titleColor": "#ffb347", "edgeLabelBackground": "#12100d", "textColor": "#e8dcc8"}}}%%
 flowchart TD
     subgraph machine["Once per machine"]
         P["a pass store and its GPG key exist"] --> CL["git clone this repository"]
-        CL --> I["./install.sh github.com<br>copies the scripts and the agent rules,<br>reports what is missing"]
-        I --> R["run the lines it printed:<br>register the host, pin the store"]
+        subgraph inst["./install.sh github.com"]
+            direction TB
+            CP["copy; installs nothing<br>if a path holds a file<br>not from this project"] --> F1["~/.local/bin/<br>git-credential-gtn-pass-agent"]
+            CP --> F2["~/.local/bin/<br>git-gtn-pass-agent"]
+            CP --> F3["~/.local/share/<br>git-credential-gtn-pass-agent/<br>AGENT-RULES.md"]
+            F1 & F2 & F3 --> CK["check, changing nothing:<br>git ≥ 2.34<br>pass<br>PATH order<br>store and its .gpg-id<br>no storing helper<br>github.com registered<br>rules imported"]
+            CK --> REP["report:<br>ok lines, and the command<br>for each gap;<br>exit 1 if any"]
+            CK -.- NO["never edits ~/.gitconfig<br>or ~/.claude/CLAUDE.md"]
+        end
+        CL --> inst
+        REP --> R["run the lines it printed:<br>register the host, pin the store"]
         R --> AR["optional: import AGENT-RULES.md<br>in ~/.claude/CLAUDE.md"]
-        AR --> I2{"./install.sh github.com<br>reports nothing missing?"}
+        AR --> I2{"./install.sh github.com again:<br>nothing missing?"}
         I2 -- no --> R
     end
     subgraph repo["Once per repository"]
+        direction TB
         T["create a token on the forge,<br>store it with pass insert"] --> Q{"repository<br>already cloned?"}
         Q -- yes --> E1["git config<br>credential.https://github.com.passEntry &lt;entry&gt;"]
         Q -- no --> E2["git clone -c<br>credential.https://github.com.passEntry=&lt;entry&gt; &lt;url&gt;"]
-        E1 --> K{"git pass-agent check:<br>all ok?"}
+        E1 --> K{"git gtn-pass-agent check:<br>all ok?"}
         E2 --> K
         K -- no --> FX["follow its fix: lines"]
         FX --> K
         K -- yes --> DONE["git push and fetch authenticate"]
     end
-    I2 -- yes --> T
+    I2 -- yes --> repo
 
-    classDef tool fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a
-    classDef you fill:#ffffff,stroke:#64748b,color:#1e293b
-    classDef done fill:#d4edda,stroke:#2e7d32,color:#1b4d20
-    class I,I2,K tool
+    classDef tool fill:#2a2117,stroke:#ffb347,stroke-width:2px,color:#ffb347
+    classDef you fill:#1c1914,stroke:#7a6f5d,color:#e8dcc8
+    classDef done fill:#17210f,stroke:#8bd17c,stroke-width:2px,color:#8bd17c
+    classDef file fill:#cc8b3c,stroke:#ffb347,color:#12100d
+    classDef note fill:#12100d,stroke:#4c4438,stroke-dasharray:4 3,color:#7a6f5d
+    class CP,CK,REP,I2,K tool
+    class F1,F2,F3 file
+    class NO note
     class P,CL,R,AR,T,Q,E1,E2,FX you
     class DONE done
 ```
@@ -81,12 +98,12 @@ cd git-credential-pass-agent
 ./install.sh github.com gitlab.example.com
 ```
 
-`install.sh` copies `git-credential-pass-agent` and `git-pass-agent` to `~/.local/bin` and the agent rules to `~/.local/share/git-credential-pass-agent/`. Then it reports what is missing. It never edits your configuration; it prints the commands instead. The hosts you name are the ones it checks registrations for.
+`install.sh` copies `git-credential-gtn-pass-agent` and `git-gtn-pass-agent` to `~/.local/bin` and the agent rules to `~/.local/share/git-credential-gtn-pass-agent/`. It replaces earlier copies of itself and reports the version change, but if one of those paths holds anything else (a file from another project, a symlink or a directory), it installs nothing and names the path. Then it reports what is missing. It never edits your configuration; it prints the commands instead. The hosts you name are the ones it checks registrations for.
 
 Register the helper once per host, not as a bare `credential.helper`, which would run it for every HTTPS remote:
 
 ```bash
-git config --global credential.https://github.com.helper pass-agent
+git config --global credential.https://github.com.helper gtn-pass-agent
 ```
 
 If your store is not `~/.password-store` itself, pin it:
@@ -104,7 +121,7 @@ Look up the entry's name, then name it in the repository, bound to the remote's 
 ```bash
 PASSWORD_STORE_DIR="$(git config --type=path --get credential.passStore)" pass ls
 git config credential.https://github.com.passEntry tokens/my-project
-git pass-agent check
+git gtn-pass-agent check
 ```
 
 A fresh clone takes the entry on the command line, and keeps it in the new repository's config:
@@ -130,18 +147,18 @@ A scoped key wins over a plain one. A username in git's request (from the remote
 
 The configuration keys may still change before 1.0.0.
 
-## git pass-agent check
+## git gtn-pass-agent check
 
 Run inside a repository:
 
 ```bash
-git pass-agent check            # remote origin
-git pass-agent check upstream   # another remote
-git pass-agent check --offline  # skip the authenticated dry-run push
+git gtn-pass-agent check            # remote origin
+git gtn-pass-agent check upstream   # another remote
+git gtn-pass-agent check --offline  # skip the authenticated dry-run push
 ```
 
 ```
-ok    helper      /home/user/.local/bin/git-credential-pass-agent (0.1.0)
+ok    helper      /home/user/.local/bin/git-credential-gtn-pass-agent (0.1.0)
 ok    remote      origin is https://github.com/org/my-project.git
 ok    registered  file:/home/user/.gitconfig (credential.https://github.com.helper)
 ok    helpers     no storing helper applies
@@ -155,7 +172,7 @@ One line per item, `ok`, `warn`, `FAIL` or `--` (skipped), with a `fix:` line un
 
 - which helper git actually runs, and that it is the installed copy
 - that the remote is HTTP(S); an SSH remote does not involve the helper at all
-- the credential helpers that apply to the remote's URL: pass-agent registered, no storing helper, no duplicate
+- the credential helpers that apply to the remote's URL: gtn-pass-agent registered, no storing helper, no duplicate
 - the store, and the entry for the remote's host, with a warning when the entry is bound to no host
 - that the entry decrypts, through the helper itself, reporting only the token's length
 - authentication, with `git push --dry-run`, which changes nothing on the remote. `git ls-remote` would prove nothing on a public repository, which answers it anonymously. A token without push rights is reported as a warning, not a failure.
@@ -164,12 +181,12 @@ It never prints a token. A remote URL with a password in it fails the check and 
 
 ## Using it with coding agents
 
-`AGENT-RULES.md` holds seven short rules for agent sessions: on an authentication failure run `git pass-agent check`, show the output and stop; never open the store by hand; never print a token; never change the credential configuration. `install.sh` puts it in `~/.local/share/git-credential-pass-agent/`.
+`AGENT-RULES.md` holds seven short rules for agent sessions: on an authentication failure run `git gtn-pass-agent check`, show the output and stop; never open the store by hand; never print a token; never change the credential configuration. `install.sh` puts it in `~/.local/share/git-credential-gtn-pass-agent/`.
 
 For Claude Code, import it once in your user-level `~/.claude/CLAUDE.md`, so it applies in every project:
 
 ```
-@~/.local/share/git-credential-pass-agent/AGENT-RULES.md
+@~/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md
 ```
 
 Other agents: point them at the same file.
@@ -200,7 +217,7 @@ Read the helper's own line first; it names the case.
 | `its first line is empty` | The token belongs on line one of the entry. |
 | `Invalid username or token` from the forge | The helper answered; the token itself is expired, revoked or lacks scope. |
 
-If none of these appears, run `git pass-agent check`. To test the helper by hand without printing the token:
+If none of these appears, run `git gtn-pass-agent check`. To test the helper by hand without printing the token:
 
 ```bash
 printf 'protocol=https\nhost=github.com\n\n' | git credential fill | sed 's/^password=.*/password=<redacted>/'

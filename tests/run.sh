@@ -44,8 +44,8 @@ t04_scoped_entry_other_host_gets_nothing() {
 
     need_python
     start_server one; start_server two
-    git config --global "credential.http://127.0.0.1:$PORT_one.helper" pass-agent
-    git config --global "credential.http://127.0.0.1:$PORT_two.helper" pass-agent
+    git config --global "credential.http://127.0.0.1:$PORT_one.helper" gtn-pass-agent
+    git config --global "credential.http://127.0.0.1:$PORT_two.helper" gtn-pass-agent
     git -C "$T/a" config "credential.http://127.0.0.1:$PORT_one.passEntry" tok/a
     git -C "$T/a" ls-remote "http://127.0.0.1:$PORT_two/r.git" >/dev/null 2>&1
     assert_eq "$(cat "$T/two.log")" "" "ls-remote, other host"
@@ -57,8 +57,8 @@ t05_redirect_to_other_registered_host() {
     need_python
     start_server two
     start_server one --redirect "http://127.0.0.1:$PORT_two"
-    git config --global "credential.http://127.0.0.1:$PORT_one.helper" pass-agent
-    git config --global "credential.http://127.0.0.1:$PORT_two.helper" pass-agent
+    git config --global "credential.http://127.0.0.1:$PORT_one.helper" gtn-pass-agent
+    git config --global "credential.http://127.0.0.1:$PORT_two.helper" gtn-pass-agent
 
     new_repo "$T/scoped"
     git -C "$T/scoped" config "credential.http://127.0.0.1:$PORT_one.passEntry" tok/a
@@ -83,7 +83,7 @@ t06_unscoped_entry_other_host_gets_token_documented_limit() {
 
     need_python
     start_server two
-    git config --global "credential.http://127.0.0.1:$PORT_two.helper" pass-agent
+    git config --global "credential.http://127.0.0.1:$PORT_two.helper" gtn-pass-agent
     git -C "$T/a" ls-remote "http://127.0.0.1:$PORT_two/r.git" >/dev/null 2>&1
     assert_has "$(cat "$T/two.log")" "FAKE:good:tok/a"
 }
@@ -113,7 +113,7 @@ t09_store_and_erase_do_nothing() {
     before=$(cd "$HOME/.password-store" && find . -exec ls -ld --time-style=+%s.%N {} +)
     for op in store erase; do
         OUT=$(cd "$T/a" && printf 'protocol=https\nhost=github.com\nusername=u\npassword=p\n\n' |
-              git-credential-pass-agent "$op" 2>&1)
+              git-credential-gtn-pass-agent "$op" 2>&1)
         RC=$?
         assert_eq "$RC" 0 "$op"
         assert_eq "$OUT" "" "$op"
@@ -128,7 +128,7 @@ t10_clone_with_entry_on_command_line() {
     mkdir "$T/www"
     serve_repo "$T/www/r.git"
     start_server one --serve "$T/www"
-    git config --global "credential.http://127.0.0.1:$PORT_one.helper" pass-agent
+    git config --global "credential.http://127.0.0.1:$PORT_one.helper" gtn-pass-agent
     (cd "$T" && git clone -q -c credential.passEntry=tok/a \
         "http://127.0.0.1:$PORT_one/r.git" clone) 2>"$T/err" || fail "clone failed: $(cat "$T/err")"
     assert_has "$(cat "$T/one.log")" "x-access-token:FAKE:good:tok/a"
@@ -159,7 +159,7 @@ t13_gpg_warning_does_not_reach_the_token() {
 t14_git_ignores_a_helpers_exit_code() {
     new_repo "$T/a" tok/a
     git config --global credential.https://exit.example.com.helper '!f() { cat >/dev/null; exit 3; }; f'
-    git config --global --add credential.https://exit.example.com.helper pass-agent
+    git config --global --add credential.https://exit.example.com.helper gtn-pass-agent
     fill "$T/a" https exit.example.com
     assert_eq "$RC" 0
     assert_has "$OUT" "password=FAKE:good:tok/a"
@@ -209,8 +209,8 @@ t19_username() {
 
 t20_version() {
     local v
-    v=$(sed -n 's/^VERSION=//p' "$ROOT/git-credential-pass-agent")
-    assert_eq "$(git-credential-pass-agent --version)" "git-credential-pass-agent $v"
+    v=$(sed -n 's/^VERSION=//p' "$ROOT/git-credential-gtn-pass-agent")
+    assert_eq "$(git-credential-gtn-pass-agent --version)" "git-credential-gtn-pass-agent $v"
 }
 
 t21_scoped_entry_wins_over_plain() {
@@ -224,7 +224,7 @@ t22_storing_helper_before_it_hands_over_another_repos_token() {
     new_repo "$T/a" tok/a
     new_repo "$T/b" tok/b
     git config --global credential.helper store
-    git config --global --add credential.helper pass-agent
+    git config --global --add credential.helper gtn-pass-agent
     printf 'protocol=https\nhost=github.com\nusername=x-access-token\npassword=FAKE:good:tok/a\n\n' |
         git -C "$T/a" credential approve
     fill "$T/b" https github.com
@@ -243,7 +243,7 @@ t23_clone_inside_a_repository_gets_no_token() {
     mkdir "$T/www"
     serve_repo "$T/www/r.git"
     start_server one --serve "$T/www"
-    git config --global "credential.http://127.0.0.1:$PORT_one.helper" pass-agent
+    git config --global "credential.http://127.0.0.1:$PORT_one.helper" gtn-pass-agent
     new_repo "$T/a" tok/a
     (cd "$T/a" && git clone -q "http://127.0.0.1:$PORT_one/r.git" inner) >/dev/null 2>&1
     assert_eq "$(cat "$T/one.log")" "" "token sent"
@@ -256,18 +256,37 @@ t24_git_calls_store_after_a_successful_authentication() {
     start_server one --serve "$T/www"
     local u="http://127.0.0.1:$PORT_one"
     git config --global "credential.$u.helper" "!f() { echo \"\$1\" >> \"$T/ops\"; cat >/dev/null; }; f"
-    git config --global --add "credential.$u.helper" pass-agent
+    git config --global --add "credential.$u.helper" gtn-pass-agent
     new_repo "$T/a" tok/a
     git -C "$T/a" ls-remote "$u/r.git" >/dev/null 2>&1 || fail "ls-remote failed"
     assert_eq "$(tr '\n' ' ' < "$T/ops")" "get store "
 }
 
-# --- git pass-agent check -----------------------------------------------
+t25_git_runs_the_first_helper_of_that_name() {
+    # A registered name is looked up as git-credential-<name>: git's exec path
+    # first, then PATH in order. Extra words in the value are passed on.
+    local d req='protocol=https\nhost=example.com\nusername=x\n\n'
+    for d in p1 p2 exec; do
+        mkdir -p "$T/$d"
+        printf '#!/bin/sh\necho "password=FAKE-%s $*"\n' "$d" > "$T/$d/git-credential-demo"
+        chmod +x "$T/$d/git-credential-demo"
+    done
+    OUT=$(printf "$req" | PATH="$T/p1:$T/p2:$PATH" git -c credential.helper=demo credential fill)
+    assert_has "$OUT" "password=FAKE-p1 get" "p1 first"
+    OUT=$(printf "$req" | PATH="$T/p2:$T/p1:$PATH" git -c credential.helper=demo credential fill)
+    assert_has "$OUT" "password=FAKE-p2 get" "p2 first"
+    OUT=$(printf "$req" | PATH="$T/p1:$PATH" git -c 'credential.helper=demo --opt x' credential fill)
+    assert_has "$OUT" "password=FAKE-p1 --opt x get" "extra words"
+    OUT=$(printf "$req" | GIT_EXEC_PATH="$T/exec" PATH="$T/p1:$PATH" git -c credential.helper=demo credential fill)
+    assert_has "$OUT" "password=FAKE-exec get" "exec path before PATH"
+}
+
+# --- git gtn-pass-agent check -----------------------------------------------
 
 # run_check DIR [ARG...]: sets OUT (stdout and stderr) and RC.
 run_check() {
     local dir=$1; shift
-    OUT=$(cd "$dir" && git pass-agent check "$@" 2>&1)
+    OUT=$(cd "$dir" && git gtn-pass-agent check "$@" 2>&1)
     RC=$?
 }
 
@@ -286,7 +305,7 @@ smart_clone() {
     serve_repo "$T/www/r.git"
     start_server one --serve "$T/www" "$@"
     URL="http://127.0.0.1:$PORT_one"
-    git config --global "credential.$URL.helper" pass-agent
+    git config --global "credential.$URL.helper" gtn-pass-agent
     (cd "$T" && git clone -q -c "credential.$URL.passEntry=tok/a" "$URL/r.git" a) 2>"$T/err" ||
         fail "clone failed: $(cat "$T/err")"
 }
@@ -302,7 +321,7 @@ t30_check_all_ok() {
     smart_clone
     run_check "$T/a"
     assert_eq "$RC" 0 "$OUT"
-    assert_line ok helper "$HOME/.local/bin/git-credential-pass-agent"
+    assert_line ok helper "$HOME/.local/bin/git-credential-gtn-pass-agent"
     assert_line warn remote "plain HTTP"
     assert_line ok registered "credential.$URL.helper"
     assert_line ok helpers "no storing helper applies"
@@ -352,7 +371,7 @@ t34_check_storing_helper() {
 t35_check_locked_key() {
     github_repo
     git -C "$T/a" config credential.https://github.com.passEntry tok/a
-    OUT=$(cd "$T/a" && LOCKED=1 git pass-agent check --offline 2>&1); RC=$?
+    OUT=$(cd "$T/a" && LOCKED=1 git gtn-pass-agent check --offline 2>&1); RC=$?
     assert_eq "$RC" 1 "$OUT"
     assert_line FAIL decrypts "the helper returned no token"
     assert_has "$OUT" "exists in $HOME/.password-store/good but did not decrypt"
@@ -373,15 +392,15 @@ t37_check_no_entry_and_not_registered() {
     git -C "$T/a" remote add origin https://code.example.org/org/repo.git
     run_check "$T/a" --offline
     assert_eq "$RC" 1 "$OUT"
-    assert_line FAIL registered "no credential helper pass-agent applies to https://code.example.org"
-    assert_has "$OUT" "fix: git config --global credential.https://code.example.org.helper pass-agent"
+    assert_line FAIL registered "no credential helper gtn-pass-agent applies to https://code.example.org"
+    assert_has "$OUT" "fix: git config --global credential.https://code.example.org.helper gtn-pass-agent"
     assert_line FAIL entry "no credential.passEntry for https://code.example.org"
 }
 
 t38_check_duplicate_registration() {
     github_repo
     git -C "$T/a" config credential.https://github.com.passEntry tok/a
-    git -C "$T/a" config credential.https://github.com.helper pass-agent
+    git -C "$T/a" config credential.https://github.com.helper gtn-pass-agent
     run_check "$T/a" --offline
     assert_eq "$RC" 0 "$OUT"
     assert_line warn registered "registered 2 times"
@@ -406,10 +425,10 @@ t40_check_no_commits() {
 t41_check_other_helper_first_on_path() {
     github_repo
     git -C "$T/a" config credential.https://github.com.passEntry tok/a
-    ln -s "$ROOT/git-credential-pass-agent" "$T/bin/git-credential-pass-agent"
+    ln -s "$ROOT/git-credential-gtn-pass-agent" "$T/bin/git-credential-gtn-pass-agent"
     run_check "$T/a" --offline
     assert_eq "$RC" 1 "$OUT"
-    assert_line FAIL helper "git runs $T/bin/git-credential-pass-agent"
+    assert_line FAIL helper "git runs $T/bin/git-credential-gtn-pass-agent"
 }
 
 t42_check_password_in_remote_url_is_not_shown() {
@@ -426,8 +445,8 @@ t42_check_password_in_remote_url_is_not_shown() {
 
 t43_check_version() {
     local v
-    v=$(sed -n 's/^VERSION=//p' "$ROOT/git-pass-agent")
-    assert_eq "$(git pass-agent --version)" "git-pass-agent $v"
+    v=$(sed -n 's/^VERSION=//p' "$ROOT/git-gtn-pass-agent")
+    assert_eq "$(git gtn-pass-agent --version)" "git-gtn-pass-agent $v"
 }
 
 # --- install.sh -----------------------------------------------------------
@@ -439,32 +458,32 @@ fresh_install() {
 }
 
 t50_install_copies_and_check_is_in_sync() {
-    git config --global credential.https://github.com.helper pass-agent
+    git config --global credential.https://github.com.helper gtn-pass-agent
     fresh_install github.com
     assert_eq "$RC" 0 "$OUT"
     local f
-    for f in git-credential-pass-agent git-pass-agent; do
+    for f in git-credential-gtn-pass-agent git-gtn-pass-agent; do
         [ -f "$HOME/.local/bin/$f" ] && [ ! -L "$HOME/.local/bin/$f" ] || fail "$f not copied"
         assert_eq "$(stat -c %a "$HOME/.local/bin/$f")" 755 "$f mode"
     done
-    assert_eq "$(stat -c %a "$HOME/.local/share/git-credential-pass-agent/AGENT-RULES.md")" 644
+    assert_eq "$(stat -c %a "$HOME/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md")" 644
     assert_has "$OUT" "https://github.com registered"
     OUT=$("$ROOT/install.sh" --check 2>&1); RC=$?
     assert_eq "$RC" 0 "$OUT"
-    assert_has "$OUT" "git-pass-agent in sync"
+    assert_has "$OUT" "git-gtn-pass-agent in sync"
 }
 
 t51_check_before_install_and_after_a_change() {
     rm -f "$HOME/.local/bin/"git-*
     OUT=$("$ROOT/install.sh" --check 2>&1); RC=$?
     assert_eq "$RC" 1
-    assert_has "$OUT" "git-credential-pass-agent NOT INSTALLED"
-    [ ! -e "$HOME/.local/bin/git-credential-pass-agent" ] || fail "--check copied a file"
+    assert_has "$OUT" "git-credential-gtn-pass-agent NOT INSTALLED"
+    [ ! -e "$HOME/.local/bin/git-credential-gtn-pass-agent" ] || fail "--check copied a file"
     fresh_install
-    echo "# edited in place" >> "$HOME/.local/bin/git-pass-agent"
+    echo "# edited in place" >> "$HOME/.local/bin/git-gtn-pass-agent"
     OUT=$("$ROOT/install.sh" --check 2>&1); RC=$?
     assert_eq "$RC" 1
-    assert_has "$OUT" "git-pass-agent DIFFERS from this checkout"
+    assert_has "$OUT" "git-gtn-pass-agent DIFFERS from this checkout"
 }
 
 t52_install_never_edits_gitconfig_and_prints_missing_registrations() {
@@ -475,8 +494,8 @@ t52_install_never_edits_gitconfig_and_prints_missing_registrations() {
     assert_eq "$(sha256sum < "$HOME/.gitconfig")" "$before" ".gitconfig changed"
     assert_eq "$RC" 1
     assert_has "$OUT" "https://gitlab.example.com NOT registered"
-    assert_has "$OUT" "git config --global credential.https://gitlab.example.com.helper pass-agent"
-    assert_lacks "$OUT" "credential.https://github.com.helper pass-agent"
+    assert_has "$OUT" "git config --global credential.https://gitlab.example.com.helper gtn-pass-agent"
+    assert_lacks "$OUT" "credential.https://github.com.helper gtn-pass-agent"
 }
 
 t53_install_warns_about_an_unpinned_store() {
@@ -487,22 +506,61 @@ t53_install_warns_about_an_unpinned_store() {
 }
 
 t54_install_reports_path_and_storing_helper() {
-    ln -s "$ROOT/git-pass-agent" "$T/bin/git-pass-agent"
+    ln -s "$ROOT/git-gtn-pass-agent" "$T/bin/git-gtn-pass-agent"
     git config --global --add credential.helper cache
     fresh_install
     assert_eq "$RC" 1
-    assert_has "$OUT" "git-pass-agent resolves to $T/bin/git-pass-agent, not $HOME/.local/bin/git-pass-agent"
+    assert_has "$OUT" "git-gtn-pass-agent resolves to $T/bin/git-gtn-pass-agent, not $HOME/.local/bin/git-gtn-pass-agent"
     assert_has "$OUT" "a storing helper applies to every host: cache"
     assert_has "$OUT" "pass        1.7.4"
 }
 
 t55_install_reports_the_rules_import() {
     fresh_install
-    assert_has "$OUT" "@~/.local/share/git-credential-pass-agent/AGENT-RULES.md"
+    assert_has "$OUT" "@~/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md"
     mkdir -p "$HOME/.claude"
-    echo "@~/.local/share/git-credential-pass-agent/AGENT-RULES.md" > "$HOME/.claude/CLAUDE.md"
+    echo "@~/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md" > "$HOME/.claude/CLAUDE.md"
     fresh_install
     assert_has "$OUT" "imported    in ~/.claude/CLAUDE.md"
+}
+
+t56_install_replaces_an_earlier_copy_and_reports_versions() {
+    local v
+    v=$(sed -n 's/^VERSION=//p' "$ROOT/git-gtn-pass-agent")
+    fresh_install
+    sed -i 's/^VERSION=.*/VERSION=0.0.0-old/' "$HOME/.local/bin/git-gtn-pass-agent"
+    OUT=$("$ROOT/install.sh" 2>&1); RC=$?
+    assert_has "$OUT" "replaced:  $HOME/.local/bin/git-gtn-pass-agent (0.0.0-old -> $v)"
+    assert_has "$OUT" "unchanged: $HOME/.local/bin/git-credential-gtn-pass-agent ($v)"
+    cmp -s "$ROOT/git-gtn-pass-agent" "$HOME/.local/bin/git-gtn-pass-agent" || fail "earlier copy not replaced"
+    [ ! -e "$HOME/.local/bin/git-gtn-pass-agent.bak" ] || fail "a backup was left"
+}
+
+t57_install_refuses_a_foreign_file_and_installs_nothing() {
+    rm -f "$HOME/.local/bin/"git-*
+    printf '#!/bin/sh\necho someone else\n' > "$HOME/.local/bin/git-gtn-pass-agent"
+    OUT=$("$ROOT/install.sh" 2>&1); RC=$?
+    assert_eq "$RC" 1
+    assert_has "$OUT" "Nothing installed"
+    assert_has "$OUT" "$HOME/.local/bin/git-gtn-pass-agent is not from this project"
+    assert_eq "$(cat "$HOME/.local/bin/git-gtn-pass-agent")" "#!/bin/sh
+echo someone else" "foreign file changed"
+    [ ! -e "$HOME/.local/bin/git-credential-gtn-pass-agent" ] || fail "helper installed beside a refusal"
+    [ ! -e "$HOME/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md" ] || fail "rules installed beside a refusal"
+    OUT=$("$ROOT/install.sh" --check 2>&1); RC=$?
+    assert_eq "$RC" 1
+    assert_has "$OUT" "git-gtn-pass-agent IN THE WAY: $HOME/.local/bin/git-gtn-pass-agent is not from this project"
+}
+
+t58_install_refuses_a_symlink_and_a_directory() {
+    # setup leaves symlinks into the checkout in ~/.local/bin
+    mkdir -p "$HOME/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md"
+    OUT=$("$ROOT/install.sh" 2>&1); RC=$?
+    assert_eq "$RC" 1
+    assert_has "$OUT" "$HOME/.local/bin/git-credential-gtn-pass-agent is a symlink to $ROOT/git-credential-gtn-pass-agent"
+    assert_has "$OUT" "$HOME/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md is a directory"
+    [ -L "$HOME/.local/bin/git-gtn-pass-agent" ] || fail "symlink replaced"
+    [ -z "$(ls -A "$HOME/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md")" ] || fail "copied into the directory"
 }
 
 # --- runner -------------------------------------------------------------

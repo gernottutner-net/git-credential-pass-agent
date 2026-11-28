@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# git-pass-agent: companion command of git-credential-pass-agent.
+# git-gtn-pass-agent: companion command of git-credential-pass-agent.
 #
-#   git pass-agent check [--offline] [<remote>]
+#   git gtn-pass-agent check [--offline] [<remote>]
 #       Read-only diagnosis of one repository's setup, one line per item with
 #       its fix. Never prints a token. Exit 1 if any item fails.
-#   git pass-agent --version
+#   git gtn-pass-agent --version
 #
 # https://github.com/gernottutner-net/git-credential-pass-agent
 #
@@ -14,14 +14,14 @@
 set -uo pipefail
 
 VERSION=0.0.0
-PROG=git-pass-agent
-HELPER=git-credential-pass-agent
+PROG=git-gtn-pass-agent
+HELPER=git-credential-gtn-pass-agent
 INSTALLED="$HOME/.local/bin/$HELPER"
 
 usage() {
     cat <<EOF
-usage: git pass-agent check [--offline] [<remote>]
-       git pass-agent --version
+usage: git gtn-pass-agent check [--offline] [<remote>]
+       git gtn-pass-agent --version
 
 check   diagnose the credential setup of the current repository; read-only,
         never prints a token. <remote> defaults to origin. --offline skips
@@ -51,14 +51,14 @@ matches() {
     return $rc
 }
 
-# helper_kind VALUE: pass-agent, storing or other.
+# helper_kind VALUE: gtn-pass-agent, storing or other.
 helper_kind() {
     local base=${1%% *}
     case "$base" in '!'*) echo other; return ;; esac
     base=${base##*/}
     base=${base#git-credential-}
     case "$base" in
-        pass-agent) echo pass-agent ;;
+        gtn-pass-agent) echo gtn-pass-agent ;;
         store|cache|libsecret|osxkeychain|wincred|manager|manager-core|gnome-keyring) echo storing ;;
         *) echo other ;;
     esac
@@ -78,7 +78,7 @@ check() {
 
     if ! git rev-parse --git-dir >/dev/null 2>&1; then
         bad repository "not inside a git repository"
-        fix "run it inside the repository, or with git -C <repo> pass-agent check"
+        fix "run it inside the repository, or with git -C <repo> gtn-pass-agent check"
         exit 1
     fi
 
@@ -106,7 +106,7 @@ check() {
     local url proto rest hostpart cred_url shown
     if ! url=$(git remote get-url "$remote" 2>/dev/null); then
         bad remote "no remote named $remote"
-        fix "name the remote: git pass-agent check <remote>"
+        fix "name the remote: git gtn-pass-agent check <remote>"
         exit 1
     fi
     shown=$(printf '%s' "$url" | sed -E 's#://[^/@:]*:[^/@]*@#://<redacted>@#')
@@ -154,7 +154,7 @@ check() {
     for i in "${!names[@]}"; do
         kind=$(helper_kind "${names[$i]}")
         case "$kind" in
-            pass-agent) n_agent=$((n_agent + 1)) ;;
+            gtn-pass-agent) n_agent=$((n_agent + 1)) ;;
             storing)
                 storing=1
                 bad helpers "storing helper '${names[$i]}' applies, from ${origins[$i]}"
@@ -164,16 +164,16 @@ check() {
         esac
     done
     if [ "$n_agent" -eq 0 ]; then
-        bad registered "no credential helper pass-agent applies to $cred_url"
-        fix "git config --global credential.$cred_url.helper pass-agent"
+        bad registered "no credential helper gtn-pass-agent applies to $cred_url"
+        fix "git config --global credential.$cred_url.helper gtn-pass-agent"
     else
         for i in "${!names[@]}"; do
-            [ "$(helper_kind "${names[$i]}")" = pass-agent ] || continue
+            [ "$(helper_kind "${names[$i]}")" = gtn-pass-agent ] || continue
             ok registered "${origins[$i]}"
             break
         done
         [ "$n_agent" -eq 1 ] ||
-            warn registered "pass-agent is registered $n_agent times for this URL; remove the duplicates"
+            warn registered "gtn-pass-agent is registered $n_agent times for this URL; remove the duplicates"
         [ -z "$before" ] ||
             warn registered "runs after:$before; an answer from those wins"
     fi
@@ -223,7 +223,7 @@ check() {
     local answer err user len
     if [ -n "$entry" ] && [ -n "$path" ]; then
         err=$(mktemp)
-        answer=$(printf 'protocol=%s\nhost=%s\n\n' "$proto" "$hostpart" | git credential-pass-agent get 2>"$err")
+        answer=$(printf 'protocol=%s\nhost=%s\n\n' "$proto" "$hostpart" | git credential-gtn-pass-agent get 2>"$err")
         len=$(printf '%s\n' "$answer" | awk '/^password=/ { print length($0) - 9 }')
         user=$(printf '%s\n' "$answer" | sed -n 's/^username=//p')
         answer=

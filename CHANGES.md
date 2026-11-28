@@ -4,6 +4,17 @@ All notable changes to this project. Versions follow [semver](https://semver.org
 
 ## [Unreleased]
 
+### 2026-11-28
+
+#### Added
+- Test case for how git finds a helper registered by name: exec path before PATH, then PATH order, extra words passed on.
+- Test cases for `install.sh`: an earlier copy replaced with its versions reported, a foreign file, a symlink and a directory refused with nothing installed.
+
+#### Changed
+- The commands are renamed to carry a `gtn-` prefix, against a clash with another tool: the helper is `git-credential-gtn-pass-agent` (registered as `credential.<url>.helper gtn-pass-agent`), the companion command `git gtn-pass-agent`, and the rules go to `~/.local/share/git-credential-gtn-pass-agent/`. The project and repository keep the name git-credential-pass-agent; the configuration keys are unchanged.
+- `install.sh` no longer overwrites what it finds blindly. It replaces earlier copies of this project (recognised by the project URL) and reports `replaced: … (old -> new)` or `unchanged: …`. If a target path holds a file from elsewhere, a symlink or a directory, it installs none of the three files, names each path and exits 1; `--check` reports such a path as `IN THE WAY`. Before, `install` overwrote any file there, and copied into a directory of the same name.
+- README install diagram: in the colours of the banner, with `install.sh` drawn as its own box showing the three files it puts in place, what it checks and what it reports.
+
 ### 2026-11-27
 
 #### Added
