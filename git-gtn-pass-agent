@@ -14,14 +14,22 @@
 set -uo pipefail
 
 VERSION=0.0.0
-PROG=git-gtn-pass-agent
-HELPER=git-credential-gtn-pass-agent
-INSTALLED="$HOME/.local/bin/$HELPER"
+# The name comes from this file's own name, so a copy installed with
+# `install.sh --name <name>` as git-<name> pairs with git-credential-<name>
+# in the same directory and is registered as <name>.
+PROG=${0##*/}
+case "$PROG" in
+    git-?*) NAME=${PROG#git-} ;;
+    *) PROG=git-gtn-pass-agent NAME=gtn-pass-agent ;;
+esac
+HELPER=git-credential-$NAME
+BINDIR=$(cd "$(dirname "$0")" && pwd)
+INSTALLED="$BINDIR/$HELPER"
 
 usage() {
     cat <<EOF
-usage: git gtn-pass-agent check [--offline] [<remote>]
-       git gtn-pass-agent --version
+usage: git $NAME check [--offline] [<remote>]
+       git $NAME --version
 
 check   diagnose the credential setup of the current repository; read-only,
         never prints a token. <remote> defaults to origin. --offline skips
@@ -51,14 +59,14 @@ matches() {
     return $rc
 }
 
-# helper_kind VALUE: gtn-pass-agent, storing or other.
+# helper_kind VALUE: ours, storing or other.
 helper_kind() {
     local base=${1%% *}
     case "$base" in '!'*) echo other; return ;; esac
     base=${base##*/}
     base=${base#git-credential-}
     case "$base" in
-        gtn-pass-agent) echo gtn-pass-agent ;;
+        "$NAME") echo ours ;;
         store|cache|libsecret|osxkeychain|wincred|manager|manager-core|gnome-keyring) echo storing ;;
         *) echo other ;;
     esac
@@ -78,7 +86,7 @@ check() {
 
     if ! git rev-parse --git-dir >/dev/null 2>&1; then
         bad repository "not inside a git repository"
-        fix "run it inside the repository, or with git -C <repo> gtn-pass-agent check"
+        fix "run it inside the repository, or with git -C <repo> $NAME check"
         exit 1
     fi
 
@@ -87,14 +95,14 @@ check() {
     path=$(command -v "$HELPER" 2>/dev/null || true)
     if [ -z "$path" ]; then
         bad helper "$HELPER is not on PATH; git cannot run it"
-        fix "run install.sh, and put ~/.local/bin on PATH"
+        fix "run install.sh, and put $BINDIR on PATH"
     else
         hv=$("$path" --version 2>/dev/null | awk '{print $2}')
         if [ -e "$INSTALLED" ] && [ "$path" != "$INSTALLED" ]; then
             bad helper "git runs $path, not the installed $INSTALLED"
-            fix "put ~/.local/bin before $(dirname "$path") on PATH, or remove $path"
+            fix "put $BINDIR before $(dirname "$path") on PATH, or remove $path"
         elif [ ! -e "$INSTALLED" ]; then
-            warn helper "$path ($hv), not installed by install.sh in ~/.local/bin"
+            warn helper "$path ($hv), not the copy beside $PROG in $BINDIR"
         else
             ok helper "$path ($hv)"
         fi
@@ -106,7 +114,7 @@ check() {
     local url proto rest hostpart cred_url shown
     if ! url=$(git remote get-url "$remote" 2>/dev/null); then
         bad remote "no remote named $remote"
-        fix "name the remote: git gtn-pass-agent check <remote>"
+        fix "name the remote: git $NAME check <remote>"
         exit 1
     fi
     shown=$(printf '%s' "$url" | sed -E 's#://[^/@:]*:[^/@]*@#://<redacted>@#')
@@ -154,7 +162,7 @@ check() {
     for i in "${!names[@]}"; do
         kind=$(helper_kind "${names[$i]}")
         case "$kind" in
-            gtn-pass-agent) n_agent=$((n_agent + 1)) ;;
+            ours) n_agent=$((n_agent + 1)) ;;
             storing)
                 storing=1
                 bad helpers "storing helper '${names[$i]}' applies, from ${origins[$i]}"
@@ -164,16 +172,16 @@ check() {
         esac
     done
     if [ "$n_agent" -eq 0 ]; then
-        bad registered "no credential helper gtn-pass-agent applies to $cred_url"
-        fix "git config --global credential.$cred_url.helper gtn-pass-agent"
+        bad registered "no credential helper $NAME applies to $cred_url"
+        fix "git config --global credential.$cred_url.helper $NAME"
     else
         for i in "${!names[@]}"; do
-            [ "$(helper_kind "${names[$i]}")" = gtn-pass-agent ] || continue
+            [ "$(helper_kind "${names[$i]}")" = ours ] || continue
             ok registered "${origins[$i]}"
             break
         done
         [ "$n_agent" -eq 1 ] ||
-            warn registered "gtn-pass-agent is registered $n_agent times for this URL; remove the duplicates"
+            warn registered "$NAME is registered $n_agent times for this URL; remove the duplicates"
         [ -z "$before" ] ||
             warn registered "runs after:$before; an answer from those wins"
     fi
@@ -223,7 +231,7 @@ check() {
     local answer err user len
     if [ -n "$entry" ] && [ -n "$path" ]; then
         err=$(mktemp)
-        answer=$(printf 'protocol=%s\nhost=%s\n\n' "$proto" "$hostpart" | git credential-gtn-pass-agent get 2>"$err")
+        answer=$(printf 'protocol=%s\nhost=%s\n\n' "$proto" "$hostpart" | git "credential-$NAME" get 2>"$err")
         len=$(printf '%s\n' "$answer" | awk '/^password=/ { print length($0) - 9 }')
         user=$(printf '%s\n' "$answer" | sed -n 's/^username=//p')
         answer=

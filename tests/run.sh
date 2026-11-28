@@ -525,7 +525,7 @@ t55_install_reports_the_rules_import() {
 }
 
 t56_install_replaces_an_earlier_copy_and_reports_versions() {
-    local v
+    local v r
     v=$(sed -n 's/^VERSION=//p' "$ROOT/git-gtn-pass-agent")
     fresh_install
     sed -i 's/^VERSION=.*/VERSION=0.0.0-old/' "$HOME/.local/bin/git-gtn-pass-agent"
@@ -533,6 +533,12 @@ t56_install_replaces_an_earlier_copy_and_reports_versions() {
     assert_has "$OUT" "replaced:  $HOME/.local/bin/git-gtn-pass-agent (0.0.0-old -> $v)"
     assert_has "$OUT" "unchanged: $HOME/.local/bin/git-credential-gtn-pass-agent ($v)"
     cmp -s "$ROOT/git-gtn-pass-agent" "$HOME/.local/bin/git-gtn-pass-agent" || fail "earlier copy not replaced"
+    r=$(sed -n 's/^Version: //p' "$ROOT/AGENT-RULES.md")
+    sed -i 's/^Version: .*/Version: 0/' "$HOME/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md"
+    OUT=$("$ROOT/install.sh" --check 2>&1)
+    assert_has "$OUT" "AGENT-RULES.md DIFFERS from this checkout (installed 0, here $r)"
+    OUT=$("$ROOT/install.sh" 2>&1)
+    assert_has "$OUT" "replaced:  $HOME/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md (0 -> $r)"
     [ ! -e "$HOME/.local/bin/git-gtn-pass-agent.bak" ] || fail "a backup was left"
 }
 
@@ -561,6 +567,124 @@ t58_install_refuses_a_symlink_and_a_directory() {
     assert_has "$OUT" "$HOME/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md is a directory"
     [ -L "$HOME/.local/bin/git-gtn-pass-agent" ] || fail "symlink replaced"
     [ -z "$(ls -A "$HOME/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md")" ] || fail "copied into the directory"
+}
+
+t59_install_with_name_and_prefix() {
+    local o=$T/opt
+    fresh_install --name gcp --prefix "$o" github.com
+    cmp -s "$ROOT/git-credential-gtn-pass-agent" "$o/bin/git-credential-gcp" || fail "helper not copied unchanged"
+    cmp -s "$ROOT/git-gtn-pass-agent" "$o/bin/git-gcp" || fail "command not copied unchanged"
+    sed 's/gtn-pass-agent/gcp/g' "$ROOT/AGENT-RULES.md" | cmp -s - "$o/share/git-credential-gcp/AGENT-RULES.md" ||
+        fail "rules: not the checkout with the name filled in"
+    assert_has "$(cat "$o/share/git-credential-gcp/AGENT-RULES.md")" "run \`git gcp check\`"
+    [ -z "$(ls -A "$HOME/.local/bin")" ] || fail "something installed into ~/.local/bin"
+    assert_has "$OUT" "installed: $o/bin/git-gcp"
+    assert_has "$OUT" "git-credential-gcp is not on PATH: add $o/bin to PATH"
+    assert_has "$OUT" "git config --global credential.https://github.com.helper gcp"
+    assert_has "$OUT" "    @$o/share/git-credential-gcp/AGENT-RULES.md"
+    assert_has "$OUT" "They tell agents to run 'git gcp check'"
+    assert_has "$OUT" "  git gcp check"
+    OUT=$("$ROOT/install.sh" --check --name gcp --prefix "$o/" 2>&1)
+    assert_has "$OUT" "git-gcp     in sync"
+    assert_has "$OUT" "AGENT-RULES.md in sync"
+}
+
+t60_renamed_install_runs_and_checks() {
+    local v
+    v=$(sed -n 's/^VERSION=//p' "$ROOT/git-gtn-pass-agent")
+    fresh_install --name gcp --prefix "$T/opt"
+    export PATH="$T/opt/bin:$PATH"
+    git config --global --unset credential.https://github.com.helper
+    git config --global credential.https://github.com.helper gcp
+    github_repo
+    git -C "$T/a" config credential.https://github.com.passEntry tok/a
+    fill "$T/a" https github.com
+    assert_has "$OUT" "password=FAKE:good:tok/a"
+    assert_eq "$(git credential-gcp --version)" "git-credential-gcp $v"
+    assert_eq "$(git gcp --version)" "git-gcp $v"
+    OUT=$(cd "$T/a" && git gcp check --offline 2>&1); RC=$?
+    assert_eq "$RC" 0 "$OUT"
+    assert_line ok helper "$T/opt/bin/git-credential-gcp ($v)"
+    assert_line ok registered "credential.https://github.com.helper"
+    assert_line ok decrypts "token 15 characters"
+    git config --global --unset credential.https://github.com.helper
+    OUT=$(cd "$T/a" && git gcp check --offline 2>&1)
+    assert_line FAIL registered "no credential helper gcp applies to https://github.com"
+    assert_has "$OUT" "fix: git config --global credential.https://github.com.helper gcp"
+}
+
+t61_rerun_without_options_updates_the_found_install() {
+    local v
+    v=$(sed -n 's/^VERSION=//p' "$ROOT/git-gtn-pass-agent")
+    fresh_install --name gcp --prefix "$T/opt"
+    export PATH="$T/opt/bin:$PATH"
+    sed -i 's/^VERSION=.*/VERSION=0.0.0-old/' "$T/opt/bin/git-gcp"
+    OUT=$("$ROOT/install.sh" 2>&1)
+    assert_has "$OUT" "updating the install found at $T/opt/bin (--name gcp --prefix $T/opt)"
+    assert_has "$OUT" "replaced:  $T/opt/bin/git-gcp (0.0.0-old -> $v)"
+    [ -z "$(ls -A "$HOME/.local/bin")" ] || fail "something installed into ~/.local/bin"
+    OUT=$("$ROOT/install.sh" --check 2>&1)
+    assert_has "$OUT" "git-gcp     in sync"
+}
+
+t62_install_refuses_options_that_contradict_the_found_install() {
+    local d=$HOME/.local
+    fresh_install
+    OUT=$("$ROOT/install.sh" --name gcp 2>&1); RC=$?
+    assert_eq "$RC" 1 "$OUT"
+    assert_has "$OUT" "Nothing installed."
+    assert_has "$OUT" "found       $d/bin/git-credential-gtn-pass-agent (--name gtn-pass-agent --prefix $d)"
+    assert_has "$OUT" "You asked for --name gcp --prefix $d."
+    assert_has "$OUT" "rm -- $d/bin/git-credential-gtn-pass-agent $d/bin/git-gtn-pass-agent $d/share/git-credential-gtn-pass-agent/AGENT-RULES.md"
+    assert_has "$OUT" "rmdir -- $d/share/git-credential-gtn-pass-agent"
+    assert_lacks "$OUT" "Prerequisites:" "report goes on about an install that did not happen"
+    [ ! -e "$d/bin/git-gcp" ] || fail "installed beside the found install"
+    [ -f "$d/bin/git-gtn-pass-agent" ] || fail "found install touched"
+    # The printed lines remove it, in plain bash; then the new name installs.
+    printf '%s\n' "$OUT" | sed -n 's/^    \(rm\|rmdir\) /\1 /p' | bash || fail "printed removal failed"
+    [ -z "$(ls -A "$d/bin")" ] && [ ! -e "$d/share/git-credential-gtn-pass-agent" ] || fail "removal left files"
+    OUT=$("$ROOT/install.sh" --name gcp 2>&1)
+    assert_has "$OUT" "installed: $d/bin/git-gcp"
+}
+
+t63_install_refuses_when_several_installs_are_on_path() {
+    fresh_install
+    mkdir -p "$T/opt/bin"
+    cp "$ROOT/git-credential-gtn-pass-agent" "$T/opt/bin/git-credential-gcp"
+    export PATH="$T/opt/bin:$PATH"
+    OUT=$("$ROOT/install.sh" 2>&1); RC=$?
+    assert_eq "$RC" 1 "$OUT"
+    assert_has "$OUT" "Nothing installed."
+    assert_has "$OUT" "Several installs of this project are on PATH; keep one"
+    assert_has "$OUT" "found       $T/opt/bin/git-credential-gcp (--name gcp --prefix $T/opt)"
+    assert_has "$OUT" "found       $HOME/.local/bin/git-credential-gtn-pass-agent"
+    assert_has "$OUT" "rm -- $T/opt/bin/git-credential-gcp"
+    [ ! -e "$T/opt/bin/git-gcp" ] || fail "installed although several were found"
+    OUT=$("$ROOT/install.sh" --check 2>&1); RC=$?
+    assert_eq "$RC" 1
+    assert_has "$OUT" "Several installs of this project are on PATH"
+}
+
+t65_rules_carry_a_version_of_their_own() {
+    local r
+    r=$(sed -n 's/^Version: //p' "$ROOT/AGENT-RULES.md")
+    [[ $r =~ ^[1-9][0-9]*$ ]] || fail "AGENT-RULES.md: Version: [$r] is not a positive integer"
+}
+
+t64_install_validates_name_and_prefix() {
+    local n
+    rm -f "$HOME/.local/bin/"git-*
+    for n in Gcp -x a/b "" "a b" "a.b"; do
+        OUT=$("$ROOT/install.sh" --name "$n" 2>&1); RC=$?
+        assert_eq "$RC" 2 "--name [$n]: $OUT"
+        assert_has "$OUT" "use lowercase letters, digits and hyphens"
+    done
+    OUT=$("$ROOT/install.sh" --prefix rel/dir 2>&1); RC=$?
+    assert_eq "$RC" 2 "$OUT"
+    assert_has "$OUT" "give an absolute path"
+    OUT=$("$ROOT/install.sh" --name 2>&1); RC=$?
+    assert_eq "$RC" 2 "$OUT"
+    [ -z "$(ls -A "$HOME/.local/bin")" ] || fail "installed despite a bad option"
 }
 
 # --- runner -------------------------------------------------------------

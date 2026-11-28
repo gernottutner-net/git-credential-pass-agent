@@ -13,6 +13,7 @@ The project is called git-credential-pass-agent; the commands it installs carry 
 - [What it does](#what-it-does)
 - [Requirements](#requirements)
 - [Install](#install)
+  - [Another name or place](#another-name-or-place)
 - [Set up a repository](#set-up-a-repository)
 - [Configuration](#configuration)
 - [git gtn-pass-agent check](#git-gtn-pass-agent-check)
@@ -62,6 +63,7 @@ flowchart TD
             CK -.- NO["never edits ~/.gitconfig<br>or ~/.claude/CLAUDE.md"]
         end
         CL --> inst
+        inst -.- OPT["ⓘ options, see ./install.sh --help<br><br>--name &lt;n&gt; --prefix &lt;dir&gt;<br>another command name or place<br><br>--check<br>report only, copies nothing<br><br>run again without options:<br>updates the install found on PATH"]
         REP --> R["run the lines it printed:<br>register the host, pin the store"]
         R --> AR["optional: import AGENT-RULES.md<br>in ~/.claude/CLAUDE.md"]
         AR --> I2{"./install.sh github.com again:<br>nothing missing?"}
@@ -85,9 +87,11 @@ flowchart TD
     classDef done fill:#17210f,stroke:#8bd17c,stroke-width:2px,color:#8bd17c
     classDef file fill:#cc8b3c,stroke:#ffb347,color:#12100d
     classDef note fill:#12100d,stroke:#4c4438,stroke-dasharray:4 3,color:#7a6f5d
+    classDef info fill:#12100d,stroke:#cc8b3c,stroke-dasharray:4 3,color:#e8dcc8
     class CP,CK,REP,I2,K tool
     class F1,F2,F3 file
     class NO note
+    class OPT info
     class P,CL,R,AR,T,Q,E1,E2,FX you
     class DONE done
 ```
@@ -113,6 +117,18 @@ git config --global credential.passStore ~/.password-store/git
 ```
 
 `./install.sh --check` reports whether the installed copies match the checkout, and copies nothing.
+
+### Another name or place
+
+If `gtn-pass-agent` clashes with something on your machine, or you want the files elsewhere, give a name and a prefix:
+
+```bash
+./install.sh --name gcp --prefix /opt/gcp github.com
+```
+
+This installs `/opt/gcp/bin/git-credential-gcp`, `/opt/gcp/bin/git-gcp` and `/opt/gcp/share/git-credential-gcp/AGENT-RULES.md`. The helper is then registered as `gcp` (`credential.https://github.com.helper gcp`) and checked with `git gcp check`; every command `install.sh` prints uses that name. The name takes lowercase letters, digits and hyphens. The scripts are copied unchanged and take their names from their file names. The agent rules are copied with the name filled in, so an agent reads the exact command to run.
+
+Later runs need no options: `install.sh` looks on PATH for an install of this project and updates the one it finds. If it finds several, or you give a name or prefix other than the one found, it installs nothing, names what it found and prints the `rm` lines that remove the old install. It never deletes anything itself. An install whose `bin` directory is not on PATH is not found; git could not run it either.
 
 ## Set up a repository
 
@@ -181,7 +197,7 @@ It never prints a token. A remote URL with a password in it fails the check and 
 
 ## Using it with coding agents
 
-`AGENT-RULES.md` holds seven short rules for agent sessions: on an authentication failure run `git gtn-pass-agent check`, show the output and stop; never open the store by hand; never print a token; never change the credential configuration. `install.sh` puts it in `~/.local/share/git-credential-gtn-pass-agent/`.
+`AGENT-RULES.md` holds seven short rules for agent sessions: on an authentication failure run `git gtn-pass-agent check`, show the output and stop; never open the store by hand; never print a token; never change the credential configuration. `install.sh` puts it in `~/.local/share/git-credential-gtn-pass-agent/`. Installed under another name with `--name`, the rules name that command, and their path follows the name and prefix. Their `Version:` line is a number of their own, raised only when the rules change; `install.sh --check` reports it when the installed copy differs.
 
 For Claude Code, import it once in your user-level `~/.claude/CLAUDE.md`, so it applies in every project:
 

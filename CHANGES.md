@@ -7,10 +7,16 @@ All notable changes to this project. Versions follow [semver](https://semver.org
 ### 2026-11-28
 
 #### Added
+- `install.sh --name <name> --prefix <dir>`, against a clash with another command named `gtn-pass-agent` or for another location; defaults `gtn-pass-agent` and `~/.local`. It installs `git-credential-<name>` and `git-<name>` into `<prefix>/bin` and the rules into `<prefix>/share/git-credential-<name>/`, and every command it prints uses the name. The scripts are copied unchanged and take their names from their file names; the agent rules are installed with the name filled in, so they name the exact command. Names are lowercase letters, digits and hyphens.
+- `install.sh` without options finds an earlier install on PATH and updates it. Several installs found, or a name or prefix that contradicts the one found, install nothing: it lists them, prints the `rm` lines for the old install and stops. It never deletes.
+- `AGENT-RULES.md` carries a `Version:` line of its own, an integer starting at 1, raised only when the rules change, not with the scripts' version. `install.sh` reports it on replace and in `--check`, as it does the scripts' versions.
+- README install diagram: an info box beside `install.sh` with its options (`--name`, `--prefix`, `--check`) and the update on a run without options.
+- Test cases for `--name` and `--prefix`: install and `--check`, a renamed helper and `check` running under the new name, an update found on PATH, a contradicting option, several installs, invalid names and prefixes.
 - Test case for how git finds a helper registered by name: exec path before PATH, then PATH order, extra words passed on.
 - Test cases for `install.sh`: an earlier copy replaced with its versions reported, a foreign file, a symlink and a directory refused with nothing installed.
 
 #### Changed
+- `git gtn-pass-agent check` takes the helper's name and the expected install directory from its own path instead of `~/.local/bin`.
 - The commands are renamed to carry a `gtn-` prefix, against a clash with another tool: the helper is `git-credential-gtn-pass-agent` (registered as `credential.<url>.helper gtn-pass-agent`), the companion command `git gtn-pass-agent`, and the rules go to `~/.local/share/git-credential-gtn-pass-agent/`. The project and repository keep the name git-credential-pass-agent; the configuration keys are unchanged.
 - `install.sh` no longer overwrites what it finds blindly. It replaces earlier copies of this project (recognised by the project URL) and reports `replaced: … (old -> new)` or `unchanged: …`. If a target path holds a file from elsewhere, a symlink or a directory, it installs none of the three files, names each path and exits 1; `--check` reports such a path as `IN THE WAY`. Before, `install` overwrote any file there, and copied into a directory of the same name.
 - README install diagram: in the colours of the banner, with `install.sh` drawn as its own box showing the three files it puts in place, what it checks and what it reports.

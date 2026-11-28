@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
-# Install git-credential-gtn-pass-agent and git-gtn-pass-agent into ~/.local/bin and
-# the agent rules into ~/.local/share/git-credential-gtn-pass-agent/, then report
-# what is missing.
+# Install the credential helper and its companion command into <prefix>/bin and
+# the agent rules into <prefix>/share/git-credential-<name>/, then report what
+# is missing.
 #
-#   ./install.sh [<host>...]          install, then report; e.g. github.com
-#   ./install.sh --check [<host>...]  report drift and prerequisites; copies nothing
+#   ./install.sh [<option>...] [<host>...]          install, then report
+#   ./install.sh --check [<option>...] [<host>...]  report drift; copies nothing
 #
+#   --name <name>    command name; default gtn-pass-agent. Installs
+#                    git-credential-<name> and git-<name>; register it as <name>.
+#                    Lowercase letters, digits and hyphens.
+#   --prefix <dir>   default ~/.local
+#   <host>           e.g. github.com: check its registration
+#
+# Run again without options, it updates the install it finds on PATH.
 # It never edits ~/.gitconfig or any other configuration: registrations are
 # the user's decision, so it prints the commands instead. It replaces only
 # earlier copies of this project; if a path holds anything else, it installs
@@ -19,36 +26,135 @@
 set -uo pipefail
 
 SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-BIN="${HOME:?}/.local/bin"
-SHARE="${HOME:?}/.local/share/git-credential-gtn-pass-agent"
-SCRIPTS="git-credential-gtn-pass-agent git-gtn-pass-agent"
+DEFAULT_NAME=gtn-pass-agent
+DEFAULT_PREFIX="${HOME:?}/.local"
 RULES=AGENT-RULES.md
-
-check_only=0
-hosts=()
-for arg in "$@"; do
-    case "$arg" in
-        --check) check_only=1 ;;
-        -h|--help) sed -n '2,12s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
-        -*) echo "install.sh: unknown option $arg" >&2; exit 2 ;;
-        *) arg=${arg#https://}; hosts+=("${arg%/}") ;;
-    esac
-done
-
-status=0
-note() { printf '  %-11s %s\n' "$1" "$2"; }
-miss() { note "$1" "$2"; status=1; }
-version_of() { sed -n 's/^VERSION=//p' "$1" 2>/dev/null; }
-digest() { sha256sum < "$1" | cut -d' ' -f1; }
-
-# dest NAME: where a file of this project is installed.
-dest() { if [ "$1" = "$RULES" ]; then echo "$SHARE/$1"; else echo "$BIN/$1"; fi; }
 
 # Every file of this project names the project's URL; a file without it is
 # someone else's and is never overwritten.
 URL=https://github.com/gernottutner-net/git-credential-pass-agent
 
-# state NAME: what sits where NAME is installed.
+usage_error() { echo "install.sh: $1" >&2; exit 2; }
+valid_name() { [[ $1 =~ ^[a-z0-9][a-z0-9-]*$ ]]; }
+
+check_only=0
+name= name_set=
+prefix= prefix_set=
+hosts=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --check) check_only=1 ;;
+        --name) [ $# -ge 2 ] || usage_error "--name needs a value"; name=$2 name_set=1; shift ;;
+        --name=*) name=${1#--name=} name_set=1 ;;
+        --prefix) [ $# -ge 2 ] || usage_error "--prefix needs a value"; prefix=$2 prefix_set=1; shift ;;
+        --prefix=*) prefix=${1#--prefix=} prefix_set=1 ;;
+        -h|--help) sed -n '2,20s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        -*) usage_error "unknown option $1" ;;
+        *) h=${1#https://}; hosts+=("${h%/}") ;;
+    esac
+    shift
+done
+
+if [ -n "$name_set" ] && ! valid_name "$name"; then
+    usage_error "--name '$name': use lowercase letters, digits and hyphens, not starting with a hyphen"
+fi
+if [ -n "$prefix_set" ]; then
+    case "$prefix" in "~"|"~/"*) prefix=$HOME${prefix#\~} ;; esac
+    case "$prefix" in /*) ;; *) usage_error "--prefix '$prefix': give an absolute path" ;; esac
+    while [ "$prefix" != / ] && [ "${prefix%/}" != "$prefix" ]; do prefix=${prefix%/}; done
+fi
+
+status=0
+note() { printf '  %-11s %s\n' "$1" "$2"; }
+miss() { note "$1" "$2"; status=1; }
+# The scripts carry VERSION=x.y.z; the rules a line Version: <n> of their own,
+# raised only when the rules change.
+version_of() { sed -n 's/^VERSION=//p; s/^Version: //p' "$1" 2>/dev/null; }
+digest() { sha256sum < "$1" | cut -d' ' -f1; }
+
+# --- which install ----------------------------------------------------------
+# An install is found by searching PATH, not through a state file: a file
+# <prefix>/bin/git-credential-<name> that names the project's URL. An install
+# whose bin directory is not on PATH is not found; git could not run it either.
+
+# found_installs: one line "<name><TAB><prefix>" per install on PATH.
+found_installs() {
+    local dir f n p seen=$'\n'
+    local -a dirs
+    IFS=: read -r -a dirs <<< "$PATH"
+    for dir in "${dirs[@]}"; do
+        case "$dir" in /bin|/bin/|/*/bin|/*/bin/) dir=${dir%/} ;; *) continue ;; esac
+        case "$seen" in *$'\n'"$dir"$'\n'*) continue ;; esac
+        seen="$seen$dir"$'\n'
+        for f in "$dir"/git-credential-*; do
+            [ -f "$f" ] && [ ! -L "$f" ] || continue
+            n=${f##*/git-credential-}
+            valid_name "$n" && grep -qF "$URL" "$f" 2>/dev/null || continue
+            p=${dir%/bin}
+            printf '%s\t%s\n' "$n" "${p:-/}"
+        done
+    done
+}
+
+paths_of() {  # paths_of NAME PREFIX: the three installed paths
+    local p=${2%/}
+    printf '%s\n' "$p/bin/git-credential-$1" "$p/bin/git-$1" "$p/share/git-credential-$1/$RULES"
+}
+
+# removal NAME PREFIX: the commands that remove an install; prints, never runs.
+removal() {
+    local p rm=() d="${2%/}/share/git-credential-$1"
+    while IFS= read -r p; do [ -e "$p" ] && rm+=("$p"); done < <(paths_of "$1" "$2")
+    [ "${#rm[@]}" -eq 0 ] || { printf '    rm --'; printf ' %q' "${rm[@]}"; echo; }
+    [ ! -d "$d" ] || echo "    rmdir -- $(printf '%q' "$d")"
+}
+
+mapfile -t found < <(found_installs)
+conflict=
+updating=
+if [ "${#found[@]}" -gt 1 ]; then
+    conflict=several
+elif [ "${#found[@]}" -eq 1 ]; then
+    IFS=$'\t' read -r found_name found_prefix <<< "${found[0]}"
+    # An option not given takes the found install's value.
+    [ -n "$name_set" ] || name=$found_name
+    [ -n "$prefix_set" ] || prefix=$found_prefix
+    if [ "$name" = "$found_name" ] && [ "$prefix" = "$found_prefix" ]; then
+        updating=1
+    else
+        conflict=other
+    fi
+fi
+NAME=${name:-$DEFAULT_NAME}
+PREFIX=${prefix:-$DEFAULT_PREFIX}
+BIN="${PREFIX%/}/bin"
+SHARE="${PREFIX%/}/share/git-credential-$NAME"
+
+# The rules name the command an agent is to run. They are installed with the
+# installed name in place of gtn-pass-agent; the scripts are copied unchanged
+# and take their names from their file names.
+TMP=$(mktemp -d)
+trap 'rm -rf "${TMP:?}"' EXIT
+sed "s/gtn-pass-agent/$NAME/g" "$SRC/$RULES" > "$TMP/$RULES"
+
+FILES="helper command rules"
+src_of() {
+    case $1 in
+        helper) echo "$SRC/git-credential-gtn-pass-agent" ;;
+        command) echo "$SRC/git-gtn-pass-agent" ;;
+        rules) echo "$TMP/$RULES" ;;
+    esac
+}
+dest() {
+    case $1 in
+        helper) echo "$BIN/git-credential-$NAME" ;;
+        command) echo "$BIN/git-$NAME" ;;
+        rules) echo "$SHARE/$RULES" ;;
+    esac
+}
+label() { local d; d=$(dest "$1"); echo "${d##*/}"; }
+
+# state FILE: what sits where FILE is installed.
 #   missing | same | ours (an other version or edited copy) | link | dir | foreign
 state() {
     local d
@@ -57,13 +163,13 @@ state() {
     elif [ -d "$d" ]; then echo dir
     elif [ ! -e "$d" ]; then echo missing
     elif [ ! -f "$d" ]; then echo foreign
-    elif [ "$(digest "$SRC/$1")" = "$(digest "$d")" ]; then echo same
+    elif [ "$(digest "$(src_of "$1")")" = "$(digest "$d")" ]; then echo same
     elif grep -qF "$URL" "$d" 2>/dev/null; then echo ours
     else echo foreign
     fi
 }
 
-# refusal NAME STATE: why NAME is not installed over what is there.
+# refusal FILE STATE: why FILE is not installed over what is there.
 refusal() {
     local d
     d=$(dest "$1")
@@ -74,27 +180,60 @@ refusal() {
     esac
 }
 
+# report_conflict: the installs found and how to remove them.
+report_conflict() {
+    local n p
+    if [ "$conflict" = several ]; then
+        echo "  Several installs of this project are on PATH; keep one:"
+    else
+        echo "  An install of this project is on PATH under another name or prefix:"
+    fi
+    for line in "${found[@]}"; do
+        IFS=$'\t' read -r n p <<< "$line"
+        miss found "$p/bin/git-credential-$n (--name $n --prefix $p)"
+    done
+    if [ "$conflict" = several ]; then
+        echo "  Remove the others, then run ./install.sh again; it updates the one left."
+        for line in "${found[@]}"; do
+            IFS=$'\t' read -r n p <<< "$line"
+            echo "  To remove $p/bin/git-credential-$n:"
+            removal "$n" "$p"
+        done
+    else
+        echo "  You asked for --name $NAME --prefix $PREFIX. To move the install, remove the old one, then run ./install.sh again:"
+        removal "$found_name" "$found_prefix"
+        echo "  Its registrations (credential.<url>.helper $found_name) and agent rules import name the old install."
+        echo "  To update the old install instead, run ./install.sh without --name and --prefix."
+    fi
+    # Which install the rest of the report is about is unsettled; it stops here.
+    exit 1
+}
+
+if [ -n "$conflict" ]; then
+    if [ "$check_only" -eq 1 ]; then echo "Installed copies:"; else echo "Nothing installed."; fi
+    report_conflict
+fi
+
 if [ "$check_only" -eq 1 ]; then
     echo "Installed copies:"
-    for f in $SCRIPTS $RULES; do
+    [ -z "$updating" ] || note found "install at $BIN (--name $NAME --prefix $PREFIX)"
+    for f in $FILES; do
         d=$(dest "$f")
         st=$(state "$f")
         case $st in
-            missing) miss "$f" "NOT INSTALLED" ;;
-            same) note "$f" "in sync" ;;
-            ours)
-                v=
-                [ "$f" = "$RULES" ] || v=" (installed $(version_of "$d"), here $(version_of "$SRC/$f"))"
-                miss "$f" "DIFFERS from this checkout$v" ;;
-            *) miss "$f" "IN THE WAY: $(refusal "$f" "$st")" ;;
+            missing) miss "$(label "$f")" "NOT INSTALLED" ;;
+            same) note "$(label "$f")" "in sync" ;;
+            ours) miss "$(label "$f")" "DIFFERS from this checkout (installed $(version_of "$d"), here $(version_of "$(src_of "$f")"))" ;;
+            *) miss "$(label "$f")" "IN THE WAY: $(refusal "$f" "$st")" ;;
         esac
     done
     [ "$status" -eq 0 ] ||
         echo "  Running ./install.sh replaces installed copies of this project; keep any change made to them in place first."
 else
+    [ -z "$updating" ] || echo "updating the install found at $BIN (--name $NAME --prefix $PREFIX)"
     # Decide for all three files first: either all are installed or none.
     blocked=()
-    for f in $SCRIPTS $RULES; do
+    for f in $FILES; do
         case $(state "$f") in link|dir|foreign) blocked+=("$f") ;; esac
     done
     if [ "${#blocked[@]}" -gt 0 ]; then
@@ -105,12 +244,12 @@ else
         echo "  Move them away if they are not needed, then run ./install.sh again."
     else
         mkdir -p "${BIN:?}" "${SHARE:?}"
-        for f in $SCRIPTS $RULES; do
+        for f in $FILES; do
             d=$(dest "$f")
             st=$(state "$f")
             old=$(version_of "$d")
-            mode=0755; [ "$f" = "$RULES" ] && mode=0644
-            install -m "$mode" "$SRC/$f" "$d"
+            mode=0755; [ "$f" = rules ] && mode=0644
+            install -m "$mode" "$(src_of "$f")" "$d"
             new=$(version_of "$d")
             case $st in
                 missing) echo "installed: $d${new:+ ($new)}" ;;
@@ -138,16 +277,17 @@ else
     miss pass "MISSING"
 fi
 
-# git dispatches the helper by name from PATH: `gtn-pass-agent` runs
-# `git-credential-gtn-pass-agent`. Installed is not the same as found.
-for f in $SCRIPTS; do
-    found=$(command -v "$f" 2>/dev/null || true)
-    if [ "$found" = "$BIN/$f" ]; then
-        note PATH "$f resolves to $BIN/$f"
-    elif [ -n "$found" ]; then
-        miss PATH "$f resolves to $found, not $BIN/$f: put $BIN first on PATH"
+# git dispatches the helper by name from PATH: registered as <name>, it runs
+# `git-credential-<name>`. Installed is not the same as found.
+for f in helper command; do
+    c=$(label "$f")
+    found_at=$(command -v "$c" 2>/dev/null || true)
+    if [ "$found_at" = "$BIN/$c" ]; then
+        note PATH "$c resolves to $BIN/$c"
+    elif [ -n "$found_at" ]; then
+        miss PATH "$c resolves to $found_at, not $BIN/$c: put $BIN first on PATH"
     else
-        miss PATH "$f is not on PATH: add $BIN to PATH"
+        miss PATH "$c is not on PATH: add $BIN to PATH"
     fi
 done
 
@@ -176,9 +316,9 @@ storing=$(git config --global --get-all credential.helper 2>/dev/null |
     miss helpers "a storing helper applies to every host: $(echo "$storing" | tr '\n' ' ')- it records the tokens this helper hands out"
 
 echo
-echo "Registrations in ~/.gitconfig:"
+echo "Registrations of $NAME in ~/.gitconfig:"
 registered=$(git config --global --get-regexp '^credential\..+\.helper$' 2>/dev/null |
-             awk '$2 == "gtn-pass-agent" { k = $1; sub(/^credential\./, "", k); sub(/\.helper$/, "", k); print k }')
+             awk -v n="$NAME" '$2 == n { k = $1; sub(/^credential\./, "", k); sub(/\.helper$/, "", k); print k }')
 missing=()
 for h in "${hosts[@]}"; do
     if printf '%s\n' "$registered" | grep -qxF "https://$h"; then
@@ -197,24 +337,29 @@ fi
 if [ "${#missing[@]}" -gt 0 ]; then
     echo "  Register per host, not as a bare credential.helper, which would run it for every HTTPS remote:"
     for h in "${missing[@]}"; do
-        echo "    git config --global credential.https://$h.helper gtn-pass-agent"
+        echo "    git config --global credential.https://$h.helper $NAME"
     done
 fi
 
 echo
 echo "Agent rules:"
+case "$SHARE" in
+    "$HOME"/*) import="@~/${SHARE#"$HOME"/}/$RULES" ;;
+    *) import="@$SHARE/$RULES" ;;
+esac
 if grep -qsF "@$SHARE/$RULES" "$HOME/.claude/CLAUDE.md" ||
-   grep -qsF "@~/.local/share/git-credential-gtn-pass-agent/$RULES" "$HOME/.claude/CLAUDE.md"; then
+   grep -qsF "$import" "$HOME/.claude/CLAUDE.md"; then
     note imported "in ~/.claude/CLAUDE.md"
 else
     echo "  To load them into every Claude Code session, add this line to ~/.claude/CLAUDE.md:"
-    echo "    @~/.local/share/git-credential-gtn-pass-agent/$RULES"
+    echo "    $import"
     echo "  Other agents: point them at $SHARE/$RULES"
 fi
+echo "  They tell agents to run 'git $NAME check' when git authentication fails."
 
 echo
 echo "Per repository, name its entry (nothing is derived), then check:"
 echo "  git config credential.https://<host>.passEntry <entry>"
-echo "  git gtn-pass-agent check"
+echo "  git $NAME check"
 
 exit "$status"

@@ -1,5 +1,7 @@
 # Rules for agents: git credentials from git-credential-pass-agent
 
+Version: 1
+
 On this machine git gets repository tokens from a pass store through git-credential-pass-agent (https://github.com/gernottutner-net/git-credential-pass-agent). These rules apply in every session.
 
 - When git authentication fails, run `git gtn-pass-agent check` in the repository and show its output to the user. Then stop: the user fixes what it reports.
