@@ -16,6 +16,7 @@
 - Don't record something as fact until a test, a run or the user has confirmed it. Mark open points with `TODO`. A claim about how git or pass behaves goes into the docs only once a test or a reported run backs it up.
 - Commands in the docs are copy-pasteable and must work in plain bash. They must not depend on a particular user's shell or its configuration.
 - In scripts, write `${VAR:?}` wherever an empty variable would make a command act on the wrong target, especially in paths.
+- Text an agent reads (AGENT-RULES.md, `check` output, the helper's fix lines) gives the literal command or value, never a lookup or an "or `<name>` if renamed" hint. Leave open only what the user alone knows, such as `<entry>`. When clarity for the agent costs extra installer logic, choose clarity: `install.sh --name` fills the name into the installed rules for that reason.
 
 ## Public repository
 - Nothing private goes in: no private host names, store names, token or project names, IPs other than examples, private paths or private mail addresses. Use `github.com` and `gitlab.example.com` in examples. Commits are authored with the GitHub noreply address set in .git/config.
