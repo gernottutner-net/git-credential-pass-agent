@@ -35,6 +35,40 @@ When git needs to authenticate over HTTPS, it asks its credential helpers. This 
 - **Nothing is stored.** git's `store` and `erase` calls are ignored, so the helper never writes into your store, and two repositories on the same host each get their own token.
 - **Failures are told apart**: no entry configured, store missing, entry missing, entry present but not decryptable (a locked GPG key, with gpg's own message), first line empty. Each goes to stderr; stdout stays empty and git moves on to its next helper or prompt.
 
+One request, from the agent's `git push` to the token or the reason there is none. The robot is the agent, amber is this helper, grey is git and your configuration:
+
+```mermaid
+%%{init: {"theme": "base", "flowchart": {"wrappingWidth": 360}, "themeVariables": {"fontFamily": "IBM Plex Mono, SFMono-Regular, Menlo, Consolas, DejaVu Sans Mono, monospace", "background": "#12100d", "primaryColor": "#1c1914", "primaryTextColor": "#e8dcc8", "primaryBorderColor": "#7a6f5d", "lineColor": "#cc8b3c", "clusterBkg": "#12100d", "clusterBorder": "#4c4438", "titleColor": "#ffb347", "edgeLabelBackground": "#12100d", "textColor": "#e8dcc8"}}}%%
+flowchart TD
+    AG["&nbsp;&nbsp;&nbsp;&nbsp;o&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br>&nbsp;&nbsp;&nbsp;_|_&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br>&nbsp;&nbsp;[o&nbsp;o]&nbsp;&nbsp;&nbsp;&nbsp;<br>&nbsp;/|_=_|\o-=<br>&nbsp;&nbsp;&nbsp;/&nbsp;\&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br><br>a coding agent"]
+    AG -- "git push" --> G["git: the remote over https<br>needs a login"]
+    G -- "git credential-gtn-pass-agent get<br>protocol=https<br>host=github.com" --> H["git-credential-gtn-pass-agent"]
+    C["git config<br>credential.passStore: which store<br>credential.https://github.com.passEntry: which entry<br>credential.https://github.com.passUser: username"] -- "read by" --> H
+    ENV["PASSWORD_STORE_DIR in the shell:<br>never read"] -.- H
+    H -- "pass show -- &lt;entry&gt;<br>in the pinned store only" --> S["pass store<br>&lt;entry&gt;.gpg, decrypted by gpg<br>line 1: the token<br>line 2 on: ignored"]
+    S --> D{"token found?"}
+    D -- yes --> OUT["stdout, to git:<br>username=x-access-token or passUser<br>password=&lt;token&gt;"]
+    OUT --> A["git authenticates to github.com,<br>the push goes through"]
+    A -- "git credential-gtn-pass-agent store" --> IG["ignored:<br>the helper writes nothing<br>and caches nothing"]
+    D -- no --> ERR["stderr: what is wrong, and the fix:<br>no entry configured, store missing,<br>entry missing, GPG key locked,<br>line 1 empty<br>stdout: nothing; exit 0"]
+    ERR --> NX["git asks its next helper;<br>with prompts off, as for an agent,<br>the login fails"]
+    NX --> RU["AGENT-RULES.md, imported in the agent's<br>CLAUDE.md: on a failed login run<br>git gtn-pass-agent check,<br>show its output to the user, stop"]
+    RU -- "the agent follows its rules" --> AG
+
+    classDef agent fill:#12100d,stroke:#ffb347,stroke-width:2px,color:#ffb347,font-family:monospace
+    classDef tool fill:#2a2117,stroke:#ffb347,stroke-width:2px,color:#ffb347
+    classDef you fill:#1c1914,stroke:#7a6f5d,color:#e8dcc8
+    classDef done fill:#17210f,stroke:#8bd17c,stroke-width:2px,color:#8bd17c
+    classDef note fill:#12100d,stroke:#4c4438,stroke-dasharray:4 3,color:#7a6f5d
+    class AG agent
+    class H,D,OUT,ERR,IG tool
+    class G,C,S,NX you
+    class A done
+    classDef info fill:#12100d,stroke:#cc8b3c,stroke-dasharray:4 3,color:#e8dcc8
+    class ENV note
+    class RU info
+```
+
 The design and the reasons behind each decision are in [docs/design.md](docs/design.md).
 
 ## Requirements

@@ -7,6 +7,7 @@ All notable changes to this project. Versions follow [semver](https://semver.org
 ### 2026-11-29
 
 #### Added
+- README "What it does": a Mermaid diagram of one request, in the colours of the banner, starting from a coding agent drawn as the banner's ASCII robot: its `git push`, git's `get` to the helper, the git config keys it reads, the pinned store, the answer on stdout or the reason on stderr, `store` ignored, and on failure the agent running `git gtn-pass-agent check`, as the imported AGENT-RULES.md tells it to.
 - README: "Add a host later": a new host needs only its registration, no new install; `./install.sh --check <host>...` shows what is still missing.
 
 #### Changed
