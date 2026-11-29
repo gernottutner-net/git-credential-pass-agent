@@ -98,7 +98,7 @@ flowchart TD
             CK -.- NO["never edits ~/.gitconfig<br>or ~/.claude/CLAUDE.md"]
         end
         CL --> inst
-        inst -.- OPT["ⓘ options, see ./install.sh --help<br><br>--name &lt;n&gt; --prefix &lt;dir&gt;<br>another command name or place<br><br>--check<br>report only, copies nothing<br><br>run again without options:<br>updates the install found on PATH"]
+        inst -.- OPT["ⓘ options, see ./install.sh --help<br><br>--name NAME --prefix DIR<br>another command name or place<br><br>--check<br>report only, copies nothing<br><br>run again without options:<br>updates the install found on PATH"]
         REP --> R["run the lines it printed:<br>register the host, pin the store"]
         R --> AR["optional: import AGENT-RULES.md<br>in ~/.claude/CLAUDE.md"]
         AR --> I2{"./install.sh github.com again:<br>nothing missing?"}
@@ -107,8 +107,8 @@ flowchart TD
     subgraph repo["Once per repository"]
         direction TB
         T["create a token on the forge,<br>store it with pass insert"] --> Q{"repository<br>already cloned?"}
-        Q -- yes --> E1["git config<br>credential.https://github.com.passEntry &lt;entry&gt;"]
-        Q -- no --> E2["git clone -c<br>credential.https://github.com.passEntry=&lt;entry&gt; &lt;url&gt;"]
+        Q -- yes --> E1["git config<br>credential.https://github.com.passEntry ENTRY"]
+        Q -- no --> E2["git clone -c<br>credential.https://github.com.passEntry=ENTRY URL"]
         E1 --> K{"git gtn-pass-agent check:<br>all ok?"}
         E2 --> K
         K -- no --> FX["follow its fix: lines"]
@@ -116,6 +116,7 @@ flowchart TD
         K -- yes --> DONE["git push and fetch authenticate"]
     end
     I2 -- yes --> repo
+    repo -.- PH["ⓘ ENTRY: the token's path in pass,<br>for example tokens/my-project<br><br>URL: the repository to clone,<br>for example<br>https://github.com/org/my-project.git"]
 
     classDef tool fill:#2a2117,stroke:#ffb347,stroke-width:2px,color:#ffb347
     classDef you fill:#1c1914,stroke:#7a6f5d,color:#e8dcc8
@@ -126,7 +127,7 @@ flowchart TD
     class CP,CK,REP,I2,K tool
     class F1,F2,F3 file
     class NO note
-    class OPT info
+    class OPT,PH info
     class P,CL,R,AR,T,Q,E1,E2,FX you
     class DONE done
 ```
