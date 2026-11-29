@@ -9,8 +9,8 @@
 #   --name <name>    command name; default gtn-pass-agent. Installs
 #                    git-credential-<name> and git-<name>; register it as <name>.
 #                    Lowercase letters, digits and hyphens.
-#   --prefix <dir>   default ~/.local
-#   <host>           e.g. github.com: check its registration
+#   --prefix <dir>   installs into <dir>/bin and <dir>/share; default ~/.local
+#   <host>           e.g. github.com: list the credential helpers git runs for it
 #
 # Run again without options, it updates the install it finds on PATH.
 # It never edits ~/.gitconfig or any other configuration: registrations are
@@ -310,24 +310,107 @@ else
     note store "$store ($src)"
 fi
 
-storing=$(git config --global --get-all credential.helper 2>/dev/null |
-          grep -E '^(store|cache|libsecret|osxkeychain|wincred|manager|manager-core)( |$)' || true)
-[ -z "$storing" ] ||
-    miss helpers "a storing helper applies to every host: $(echo "$storing" | tr '\n' ' ')- it records the tokens this helper hands out"
+# --- credential helpers per host ---------------------------------------------
+# The helpers git runs for https://<host>, from system and global config in the
+# order git runs them. Repository config is left out: install.sh is about no
+# one repository. matches and helper_kind are the same as in git-gtn-pass-agent
+# (tests/run.sh compares them), so both report the same helpers.
+
+# matches PATTERN URL: does a credential.<PATTERN>.* key apply to URL?
+# Asks git itself, through --get-urlmatch on a one-entry config file, so the
+# answer follows git's own URL matching. An empty pattern applies everywhere.
+matches() {
+    [ -n "$1" ] || return 0
+    local f rc
+    f=$(mktemp)
+    printf '[credential "%s"]\n\tx = 1\n' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')" > "$f"
+    git config --file "$f" --get-urlmatch credential.x "$2" >/dev/null 2>&1
+    rc=$?
+    rm -f "$f"
+    return $rc
+}
+
+# helper_kind VALUE: ours, storing or other.
+helper_kind() {
+    local base=${1%% *}
+    case "$base" in '!'*) echo other; return ;; esac
+    base=${base##*/}
+    base=${base#git-credential-}
+    case "$base" in
+        "$NAME") echo ours ;;
+        store|cache|libsecret|osxkeychain|wincred|manager|manager-core|gnome-keyring) echo storing ;;
+        *) echo other ;;
+    esac
+}
+
+# helpers_for URL: sets hvals and hfrom to the helpers that apply to URL; an
+# empty URL takes only the bare credential.helper, which applies to every URL.
+# An empty value resets the list, as it does for git.
+helpers_for() {
+    local scope origin kv key val sub
+    hvals=() hfrom=()
+    while IFS= read -r -d '' scope && IFS= read -r -d '' origin && IFS= read -r -d '' kv; do
+        case "$scope" in system|global) ;; *) continue ;; esac
+        key=${kv%%$'\n'*}
+        val=${kv#*$'\n'}
+        [ "$val" != "$kv" ] || val=
+        sub=${key#credential.}
+        sub=${sub%.helper}
+        [ "$key" != credential.helper ] || sub=
+        if [ -z "$1" ]; then [ -z "$sub" ] || continue; else matches "$sub" "$1" || continue; fi
+        if [ -z "$val" ]; then hvals=() hfrom=(); continue; fi
+        hvals+=("$val") hfrom+=("$origin ($key)")
+    done < <(git config --null --show-scope --show-origin --get-regexp '^credential\.(.*\.)?helper$' 2>/dev/null)
+}
 
 echo
-echo "Registrations of $NAME in ~/.gitconfig:"
-registered=$(git config --global --get-regexp '^credential\..+\.helper$' 2>/dev/null |
-             awk -v n="$NAME" '$2 == n { k = $1; sub(/^credential\./, "", k); sub(/\.helper$/, "", k); print k }')
 missing=()
-for h in "${hosts[@]}"; do
-    if printf '%s\n' "$registered" | grep -qxF "https://$h"; then
-        note "https://$h" "registered"
-    else
-        miss "https://$h" "NOT registered"; missing+=("$h")
-    fi
-done
-if [ "${#hosts[@]}" -eq 0 ]; then
+any_storing=
+if [ "${#hosts[@]}" -gt 0 ]; then
+    echo "Credential helpers per host, from system and global config, in the order git runs them:"
+    for h in "${hosts[@]}"; do
+        u=https://$h
+        helpers_for "$u"
+        n_ours=0 before=
+        for i in "${!hvals[@]}"; do
+            case $(helper_kind "${hvals[$i]}") in
+                ours)
+                    n_ours=$((n_ours + 1))
+                    note "$u" "helper ${hvals[$i]}, from ${hfrom[$i]}"
+                    ;;
+                storing)
+                    any_storing=1
+                    miss "$u" "STORING helper ${hvals[$i]}, from ${hfrom[$i]}"
+                    ;;
+                other)
+                    [ "$n_ours" -gt 0 ] || before="$before ${hvals[$i]}"
+                    note "$u" "helper ${hvals[$i]}, from ${hfrom[$i]}"
+                    ;;
+            esac
+        done
+        if [ "$n_ours" -eq 0 ]; then
+            miss "$u" "NOT registered"; missing+=("$h")
+        else
+            note "$u" "registered"
+            [ "$n_ours" -eq 1 ] ||
+                note "$u" "warning: $NAME is registered $n_ours times; remove the duplicates"
+            [ -z "$before" ] ||
+                note "$u" "warning: $NAME runs after:$before; an answer from those wins"
+        fi
+    done
+    [ -z "$any_storing" ] ||
+        echo "  Remove the storing helpers for these hosts: they record the tokens this helper hands out and can hand them to other repositories."
+else
+    helpers_for ""
+    storing=()
+    for i in "${!hvals[@]}"; do
+        [ "$(helper_kind "${hvals[$i]}")" != storing ] || storing+=("${hvals[$i]}")
+    done
+    [ "${#storing[@]}" -eq 0 ] ||
+        miss helpers "a storing helper applies to every host: ${storing[*]} - it records the tokens this helper hands out"
+    echo "Registrations of $NAME in ~/.gitconfig:"
+    registered=$(git config --global --get-regexp '^credential\..+\.helper$' 2>/dev/null |
+                 awk -v n="$NAME" '$2 == n { k = $1; sub(/^credential\./, "", k); sub(/\.helper$/, "", k); print k }')
     if [ -n "$registered" ]; then
         printf '%s\n' "$registered" | while read -r u; do note "$u" registered; done
     else

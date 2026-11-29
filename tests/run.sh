@@ -496,6 +496,15 @@ t52_install_never_edits_gitconfig_and_prints_missing_registrations() {
     assert_has "$OUT" "https://gitlab.example.com NOT registered"
     assert_has "$OUT" "git config --global credential.https://gitlab.example.com.helper gtn-pass-agent"
     assert_lacks "$OUT" "credential.https://github.com.helper gtn-pass-agent"
+    # A host added later: --check reports it and prints its registration.
+    OUT=$("$ROOT/install.sh" --check github.com gitlab.example.com 2>&1); RC=$?
+    assert_eq "$RC" 1 "$OUT"
+    assert_has "$OUT" "https://gitlab.example.com NOT registered"
+    assert_has "$OUT" "git config --global credential.https://gitlab.example.com.helper gtn-pass-agent"
+    git config --global credential.https://gitlab.example.com.helper gtn-pass-agent
+    OUT=$("$ROOT/install.sh" --check github.com gitlab.example.com 2>&1); RC=$?
+    assert_eq "$RC" 0 "$OUT"
+    assert_has "$OUT" "https://gitlab.example.com registered"
 }
 
 t53_install_warns_about_an_unpinned_store() {
@@ -685,6 +694,57 @@ t64_install_validates_name_and_prefix() {
     OUT=$("$ROOT/install.sh" --name 2>&1); RC=$?
     assert_eq "$RC" 2 "$OUT"
     [ -z "$(ls -A "$HOME/.local/bin")" ] || fail "installed despite a bad option"
+}
+
+t66_install_lists_the_helpers_per_host() {
+    # System config counts, in git's order before global; repository config not.
+    unset GIT_CONFIG_NOSYSTEM
+    export GIT_CONFIG_SYSTEM=$T/gitconfig-system
+    git config --system credential.https://github.com.helper '!echo other'
+    git config --global --add credential.https://github.com.helper gtn-pass-agent
+    git config --global --add credential.https://gitlab.example.com.helper store
+    new_repo "$T/r"
+    git -C "$T/r" config credential.https://codeberg.org.helper gtn-pass-agent
+    fresh_install github.com gitlab.example.com codeberg.org
+    OUT=$(cd "$T/r" && "$ROOT/install.sh" github.com gitlab.example.com codeberg.org 2>&1); RC=$?
+    assert_eq "$RC" 1 "$OUT"
+    assert_has "$OUT" "https://github.com helper !echo other, from file:$T/gitconfig-system (credential.https://github.com.helper)"
+    assert_has "$OUT" "https://github.com warning: gtn-pass-agent is registered 2 times"
+    assert_has "$OUT" "https://github.com warning: gtn-pass-agent runs after: !echo other; an answer from those wins"
+    assert_has "$OUT" "https://gitlab.example.com STORING helper store, from file:$HOME/.gitconfig (credential.https://gitlab.example.com.helper)"
+    assert_has "$OUT" "https://gitlab.example.com registered"
+    assert_has "$OUT" "Remove the storing helpers for these hosts"
+    assert_has "$OUT" "https://codeberg.org NOT registered"
+    assert_has "$OUT" "git config --global credential.https://codeberg.org.helper gtn-pass-agent"
+}
+
+t67_install_per_host_check_honours_reset_and_name() {
+    # A bare storing helper applies to every host, unless an empty value resets
+    # the list before the host's own helper.
+    git config --global --add credential.helper cache
+    fresh_install github.com
+    assert_has "$OUT" "https://github.com STORING helper cache, from file:$HOME/.gitconfig (credential.helper)"
+    git config --global --unset credential.https://github.com.helper
+    git config --global --add credential.https://github.com.helper ""
+    git config --global --add credential.https://github.com.helper gtn-pass-agent
+    OUT=$("$ROOT/install.sh" github.com 2>&1)
+    assert_lacks "$OUT" "https://github.com STORING"
+    assert_has "$OUT" "https://github.com registered"
+    # Under another name, gtn-pass-agent is someone else's helper.
+    fresh_install --name gcp --prefix "$T/opt" github.com
+    assert_has "$OUT" "https://github.com helper gtn-pass-agent, from"
+    assert_has "$OUT" "https://github.com NOT registered"
+    assert_has "$OUT" "git config --global credential.https://github.com.helper gcp"
+}
+
+t68_install_and_check_judge_helpers_alike() {
+    local f
+    for f in matches helper_kind; do
+        sed -n "/^$f() {/,/^}/p" "$ROOT/install.sh" > "$T/a"
+        sed -n "/^$f() {/,/^}/p" "$ROOT/git-gtn-pass-agent" > "$T/b"
+        [ -s "$T/a" ] || fail "$f not found in install.sh"
+        cmp -s "$T/a" "$T/b" || fail "$f differs between install.sh and git-gtn-pass-agent"
+    done
 }
 
 # --- runner -------------------------------------------------------------

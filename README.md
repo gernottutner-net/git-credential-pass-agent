@@ -13,6 +13,7 @@ The project is called git-credential-pass-agent; the commands it installs carry 
 - [What it does](#what-it-does)
 - [Requirements](#requirements)
 - [Install](#install)
+  - [Add a host later](#add-a-host-later)
   - [Another name or place](#another-name-or-place)
 - [Set up a repository](#set-up-a-repository)
 - [Configuration](#configuration)
@@ -102,7 +103,7 @@ cd git-credential-pass-agent
 ./install.sh github.com gitlab.example.com
 ```
 
-`install.sh` copies `git-credential-gtn-pass-agent` and `git-gtn-pass-agent` to `~/.local/bin` and the agent rules to `~/.local/share/git-credential-gtn-pass-agent/`. It replaces earlier copies of itself and reports the version change, but if one of those paths holds anything else (a file from another project, a symlink or a directory), it installs nothing and names the path. Then it reports what is missing. It never edits your configuration; it prints the commands instead. The hosts you name are the ones it checks registrations for.
+`install.sh` copies `git-credential-gtn-pass-agent` and `git-gtn-pass-agent` to `~/.local/bin` and the agent rules to `~/.local/share/git-credential-gtn-pass-agent/`. It replaces earlier copies of itself and reports the version change, but if one of those paths holds anything else (a file from another project, a symlink or a directory), it installs nothing and names the path. Then it reports what is missing. It never edits your configuration; it prints the commands instead. For each host you name, it lists the credential helpers git runs for `https://<host>`, from system and global config in the order git runs them. A missing registration or a storing helper is reported as missing; another helper running before this one, or this one registered twice, gets a warning.
 
 Register the helper once per host, not as a bare `credential.helper`, which would run it for every HTTPS remote:
 
@@ -117,6 +118,22 @@ git config --global credential.passStore ~/.password-store/git
 ```
 
 `./install.sh --check` reports whether the installed copies match the checkout, and copies nothing.
+
+### Add a host later
+
+A new host needs no new install, only its registration. The installed helper serves every host registered for it:
+
+```bash
+git config --global credential.https://gitlab.example.com.helper gtn-pass-agent
+```
+
+To see the helpers for each host, and the registration command for any host still missing, run the check from the checkout. It copies nothing:
+
+```bash
+./install.sh --check github.com gitlab.example.com
+```
+
+Then set up each repository on the new host as described in [Set up a repository](#set-up-a-repository). Installed under another name with `--name`, register that name instead of `gtn-pass-agent`.
 
 ### Another name or place
 
@@ -211,7 +228,7 @@ Why this matters: a credential helper's error message decides what its reader do
 
 ## Security model and limits
 
-- **Several repositories on one host** each get their own token, with or without `credential.useHttpPath`, because the helper stores nothing. That stops being true once a storing helper (`store`, `cache`, libsecret and others) is configured for the same host: it records the token this helper handed out and can give it to another repository. Do not add one, and do not run `git credential approve`. `check` flags storing helpers.
+- **Several repositories on one host** each get their own token, with or without `credential.useHttpPath`, because the helper stores nothing. That stops being true once a storing helper (`store`, `cache`, libsecret and others) is configured for the same host: it records the token this helper handed out and can give it to another repository. Do not add one, and do not run `git credential approve`. `check` flags storing helpers for a repository's remote, `install.sh` for the hosts you name.
 - **Bind entries to their host.** A plain `credential.passEntry` is offered to every registered host that asks from inside the repository: a remote on another registered host, a `git ls-remote <url>` run there, or an HTTP redirect from your remote to another registered host. A scoped `credential.https://github.com.passEntry` is offered to that host only. `-c http.followRedirects=false` also stops the redirect case. The helper does not compare the entry's path in the store with the host, so it works with any store layout.
 - **Outside a repository** there is no entry and the helper answers nothing. A clone run inside a repository gets no token either: git points it at the new repository's config, which has no entry.
 - **Hosts that are not registered** never reach the helper. Neither do SSH remotes.

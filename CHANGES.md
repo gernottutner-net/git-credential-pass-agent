@@ -4,6 +4,14 @@ All notable changes to this project. Versions follow [semver](https://semver.org
 
 ## [Unreleased]
 
+### 2026-11-29
+
+#### Added
+- README: "Add a host later": a new host needs only its registration, no new install; `./install.sh --check <host>...` shows what is still missing.
+
+#### Changed
+- `install.sh <host>...` lists, for each host, every credential helper git runs for `https://<host>` from system and global config, in git's order and with the same URL matching as `check`, honouring the empty-value reset. A storing helper there is reported as missing, as is a missing registration; another helper running before this one, or this one registered twice, gets a warning. Before, it looked only at a bare `credential.helper` in global config, missed `gnome-keyring`, and saw a registration only under its exact `https://<host>` key. Without hosts it still reports a storing helper that applies to every host, now from system config too. `install.sh` and `git gtn-pass-agent check` share one list of storing helpers; a test keeps it identical.
+
 ### 2026-11-28
 
 #### Added
