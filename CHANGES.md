@@ -4,6 +4,11 @@ All notable changes to this project. Versions follow [semver](https://semver.org
 
 ## [Unreleased]
 
+### 2026-11-29
+
+#### Changed
+- README "What it does": the request diagram ends the failure path with a second robot, the agent running the check, instead of an arrow back to the first one, which GitHub laid out bottom-up with the robot under the failure path; placeholders are written as words (`the entry`, `the token`), since GitHub dropped `<entry>` and `<token>`; no font list in the diagram's init line, since GitHub sized the boxes for another font and cut off text.
+
 ## [0.1.0] - 2026-11-29 — one token per repository
 
 ### 2026-11-29
