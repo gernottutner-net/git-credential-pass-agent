@@ -132,7 +132,7 @@ flowchart TD
 ```
 
 ```bash
-git clone https://github.com/gernottutner-net/git-credential-pass-agent.git
+git clone --branch v0.1.0 https://github.com/gernottutner-net/git-credential-pass-agent.git
 cd git-credential-pass-agent
 ./install.sh github.com gitlab.example.com
 ```

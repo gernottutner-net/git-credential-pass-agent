@@ -63,24 +63,31 @@ A release is due when `[Unreleased]` holds a fix or a change a user would want, 
 One personal SSH key signs the release tags of all the maintainer's projects. It is separate from the login key. Set up once, in your own terminal, because the passphrase is typed there:
 
 ```bash
-# 1. The key
-ssh-keygen -t ed25519 -C "release signing" -f ~/.ssh/id_ed25519_release_signing
+# The key's file: any path you choose, the same for all your projects.
+key=~/.ssh/id_ed25519_release_signing
 
-# 2. Register ~/.ssh/id_ed25519_release_signing.pub on GitHub as a Signing Key:
+# 1. The key. -C is a label, public once the key is in allowed_signers
+#    (without it ssh-keygen writes user@host); -a 100 makes every guess
+#    at the passphrase costlier.
+ssh-keygen -t ed25519 -a 100 -C "release signing" -f "${key:?}"
+
+# 2. Register the .pub file on GitHub as a Signing Key:
 #    Settings → SSH and GPG keys → New SSH key → Key type: Signing Key.
 #    Its fingerprint is then public outside this repository.
+cat "${key:?}.pub"
 
 # 3. In the repository: signing format and key, for tags only.
 #    No commit.gpgsign, no tag.gpgsign: each release is signed explicitly.
 git config gpg.format ssh
-git config user.signingkey ~/.ssh/id_ed25519_release_signing.pub
+git config user.signingkey "${key:?}.pub"
 
-# 4. allowed_signers, committed, one line:
-#    11791507+gtutner@users.noreply.github.com namespaces="git" ssh-ed25519 AAAA…
+# 4. allowed_signers, committed: the commit address, namespaces="git"
+#    and the public key, one line.
+printf '%s namespaces="git" %s\n' "$(git config user.email)" "$(cat "${key:?}.pub")" >> allowed_signers
 git config gpg.ssh.allowedSignersFile allowed_signers
 ```
 
-Keep the key out of the ssh-agent, or add it only briefly (`ssh-add -t 300 ~/.ssh/id_ed25519_release_signing`), so agent sessions cannot sign.
+Keep the key out of the ssh-agent, or add it only briefly (`ssh-add -t 300 "${key:?}"`, with `key` set as above), so agent sessions cannot sign.
 
 ## GitHub releases
 

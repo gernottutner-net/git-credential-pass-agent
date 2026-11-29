@@ -4,13 +4,17 @@ All notable changes to this project. Versions follow [semver](https://semver.org
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-29 — one token per repository
+
 ### 2026-11-29
 
 #### Added
+- `allowed_signers` holds the release-signing key, so `git verify-tag` can check the release tags.
 - README "What it does": a Mermaid diagram of one request, in the colours of the banner, starting from a coding agent drawn as the banner's ASCII robot: its `git push`, git's `get` to the helper, the git config keys it reads, the pinned store, the answer on stdout or the reason on stderr, `store` ignored, and on failure the agent running `git gtn-pass-agent check`, as the imported AGENT-RULES.md tells it to.
 - README: "Add a host later": a new host needs only its registration, no new install; `./install.sh --check <host>...` shows what is still missing.
 
 #### Changed
+- `dev/releasing.md`: the key setup keeps the key's path in one variable, chosen by the maintainer, creates the key with `-a 100`, notes that the `-C` label becomes public, and writes the `allowed_signers` line from `git config user.email` and the public key.
 - `install.sh <host>...` lists, for each host, every credential helper git runs for `https://<host>` from system and global config, in git's order and with the same URL matching as `check`, honouring the empty-value reset. A storing helper there is reported as missing, as is a missing registration; another helper running before this one, or this one registered twice, gets a warning. Before, it looked only at a bare `credential.helper` in global config, missed `gnome-keyring`, and saw a registration only under its exact `https://<host>` key. Without hosts it still reports a storing helper that applies to every host, now from system config too. `install.sh` and `git gtn-pass-agent check` share one list of storing helpers; a test keeps it identical.
 
 ### 2026-11-28
