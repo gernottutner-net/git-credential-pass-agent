@@ -7,6 +7,7 @@ All notable changes to this project. Versions follow [semver](https://semver.org
 ### 2026-11-29
 
 #### Changed
+- `dev/releasing.md`, "Announcing": posts start with "Release Announcement:" and an empty line, then the README title, the project name with version and release name; one hashtag set on Mastodon and X, `#Git #pass #AgenticCoding #InfoSec`; separate templates for Mastodon and X.
 - README install diagram: placeholders in commands written as `ENTRY`, `URL`, `NAME` and `DIR`; GitHub dropped `<entry>`, `<url>`, `<n>` and `<dir>`, which left the clone and config lines without their arguments. An info box under "Once per repository" says what `ENTRY` and `URL` stand for, with an example of each.
 - README "What it does": the request diagram ends the failure path with a second robot, the agent running the check, instead of an arrow back to the first one, which GitHub laid out bottom-up with the robot under the failure path; placeholders are written as words (`the entry`, `the token`), since GitHub dropped `<entry>` and `<token>`; no font list in the diagram's init line, since GitHub sized the boxes for another font and cut off text.
 

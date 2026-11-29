@@ -105,23 +105,37 @@ Keep the key out of the ssh-agent, or add it only briefly (`ssh-add -t 300 "${ke
 ## Announcing
 
 - **By hand, from the template below.** A post takes two minutes and can say what is interesting about this release; an automated "vX.Y.Z released" cannot. An agent may draft it; the maintainer posts it.
-- **What changed first, the version second.** One or two concrete points a user would care about, from the release notes.
-- **Link the repository, not the release page.** The repository page carries the social preview as its `og:image`, from which Mastodon and X build the link card; a release page carries GitHub's generated release card instead. The version is in the post's first line, and the README's install line is pinned to the tag.
-- **Mastodon: hashtags.** With no algorithm, they are how a post is found. CamelCase, so screen readers say them right.
+- **"Release Announcement:" first**, alone on its line and followed by an empty line, so the post says at once what it is.
+- **Then the title, the name and the version, and what changed.** The README title "A Git Credential Helper for My Agents", the project name with the version and the release name, then one or two concrete points a user would care about, from the release notes.
+- **Link the repository, not the release page.** The repository page carries the social preview as its `og:image`, from which Mastodon and X build the link card; a release page carries GitHub's generated release card instead. The version is in the post's first lines, and the README's install line is pinned to the tag.
+- **Hashtags, the same set on both:** `#Git #pass #AgenticCoding #InfoSec`. On Mastodon, with no algorithm, they are how a post is found. CamelCase for words joined together, so screen readers say them right.
 - **X: the link in the first reply**, not in the post, which is widely reported to get less reach with an outside link.
-- **X: 280 characters**, a link counts as 23. On X the points become short sentences instead of bullets.
-- **X: two or three hashtags**, such as `#Git #ClaudeCode`; more look like spam there. Mastodon gets the full set.
+- **X: 280 characters**, a link counts as 23. On X the points shrink to one short sentence, so the full set of hashtags fits.
 - **The social preview as an image, with alt text**, only where a post has no link card: `docs/social-preview.png`, with the alt text "A Git Credential Helper for My Agents".
 
+Mastodon:
+
 ```text
-git-credential-pass-agent vX.Y.Z — <name>: <the headline change, in one line>.
+Release Announcement:
+
+A Git Credential Helper for My Agents — git-credential-pass-agent vX.Y.Z, <name>. <the headline change, in one line>.
 
 - <point 1>
 - <point 2>
 
 https://github.com/gernottutner-net/git-credential-pass-agent
 
-#Git #PasswordStore #ClaudeCode #AgenticCoding #InfoSec
+#Git #pass #AgenticCoding #InfoSec
 ```
 
-Without a release name, `git-credential-pass-agent vX.Y.Z:`. On X the URL line moves to the first reply, and the hashtags shrink to two or three.
+X, and the link as the first reply:
+
+```text
+Release Announcement:
+
+A Git Credential Helper for My Agents — git-credential-pass-agent vX.Y.Z, <name>. <one short sentence>.
+
+#Git #pass #AgenticCoding #InfoSec
+```
+
+Without a release name, `git-credential-pass-agent vX.Y.Z.` ends the title line.
