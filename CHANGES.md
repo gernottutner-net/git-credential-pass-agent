@@ -4,6 +4,8 @@ All notable changes to this project. Versions follow [semver](https://semver.org
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-30 — PATH message before install
+
 ### 2026-11-30
 
 #### Changed
