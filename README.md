@@ -11,7 +11,7 @@ The project is called git-credential-pass-agent; the commands it installs carry 
 Install it, then follow the steps under "To do" at the end of the report ([details](#install)):
 
 ```bash
-git clone --branch v0.1.1 https://github.com/gernottutner-net/git-credential-pass-agent.git
+git clone --branch v0.2.0 https://github.com/gernottutner-net/git-credential-pass-agent.git
 cd git-credential-pass-agent
 ./install.sh github.com gitlab.example.com
 ```
@@ -141,7 +141,7 @@ flowchart TD
 ```
 
 ```bash
-git clone --branch v0.1.1 https://github.com/gernottutner-net/git-credential-pass-agent.git
+git clone --branch v0.2.0 https://github.com/gernottutner-net/git-credential-pass-agent.git
 cd git-credential-pass-agent
 ./install.sh github.com gitlab.example.com
 ```
@@ -234,7 +234,7 @@ git gtn-pass-agent check --offline  # skip the authenticated dry-run push
 ```
 
 ```
-ok    helper      /home/user/.local/bin/git-credential-gtn-pass-agent (0.1.1)
+ok    helper      /home/user/.local/bin/git-credential-gtn-pass-agent (0.2.0)
 ok    remote      origin is https://github.com/org/my-project.git
 ok    registered  file:/home/user/.gitconfig (credential.https://github.com.helper)
 ok    helpers     no storing helper applies
@@ -321,7 +321,7 @@ Release tags are annotated and signed with an SSH key. To verify one:
 
 ```bash
 git config gpg.ssh.allowedSignersFile allowed_signers
-git verify-tag v0.1.1
+git verify-tag v0.2.0
 ```
 
 A file in the repository cannot vouch for itself: before trusting the result, compare the key in `allowed_signers` with the signing key GitHub lists for the maintainer at https://api.github.com/users/gtutner/ssh_signing_keys.

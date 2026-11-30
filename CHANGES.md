@@ -4,6 +4,8 @@ All notable changes to this project. Versions follow [semver](https://semver.org
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-01 — A fancy install to-do list
+
 ### 2026-12-01
 
 #### Changed

@@ -13,7 +13,7 @@
 
 set -uo pipefail
 
-VERSION=0.1.1
+VERSION=0.2.0
 # The name comes from this file's own name, so a copy installed with
 # `install.sh --name <name>` as git-<name> pairs with git-credential-<name>
 # in the same directory and is registered as <name>.
