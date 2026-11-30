@@ -4,6 +4,11 @@ All notable changes to this project. Versions follow [semver](https://semver.org
 
 ## [Unreleased]
 
+### 2026-11-30
+
+#### Changed
+- `dev/releasing.md`, "GitHub releases": the install lines in the release notes are clone and `./install.sh` only, without `git verify-tag`. In a fresh clone `gpg.ssh.allowedSignersFile` is not set, so `git verify-tag` failed and the `&&` chain never reached `./install.sh`. The README section "Verifying a release" stays for those who check by hand.
+
 ## [0.1.1] - 2026-11-30 — PATH message before install
 
 ### 2026-11-30

@@ -96,7 +96,7 @@ Keep the key out of the ssh-agent, or add it only briefly (`ssh-add -t 300 "${ke
 - **Notes**, short: what changed for a user, anything that needs action (for example "set `credential.passStore` before installing"), the install lines pinned to the tag, and a link to CHANGES.md at the tag. Links point at `blob/vX.Y.Z/…`; relative links do not resolve in release notes.
   ```bash
   git clone --branch vX.Y.Z https://github.com/gernottutner-net/git-credential-pass-agent.git
-  cd git-credential-pass-agent && git verify-tag vX.Y.Z && ./install.sh github.com
+  cd git-credential-pass-agent && ./install.sh github.com
   ```
 - **0.x releases are not marked as pre-release.** Semver below 1.0 already says the interface may change, and on GitHub a pre-release is never the latest. Pre-release is for a real release candidate only, such as `v0.2.0-rc.1`, tested by others before the release.
 - **"Set as the latest release"** for every regular release.
