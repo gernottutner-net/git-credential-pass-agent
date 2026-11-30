@@ -7,6 +7,7 @@ All notable changes to this project. Versions follow [semver](https://semver.org
 ### 2026-11-30
 
 #### Changed
+- Tests: the setup drops the user's own `PATH` entries and refuses to run while an install of this project is still on `PATH`. Before, with an install in `~/.local/bin`, the install tests found it through the inherited `PATH`, and `install.sh` rewrote the user's installed files with the checkout's.
 - `dev/releasing.md`, "GitHub releases": the install lines in the release notes are clone and `./install.sh` only, without `git verify-tag`. In a fresh clone `gpg.ssh.allowedSignersFile` is not set, so `git verify-tag` failed and the `&&` chain never reached `./install.sh`. The README section "Verifying a release" stays for those who check by hand.
 
 ## [0.1.1] - 2026-11-30 — PATH message before install

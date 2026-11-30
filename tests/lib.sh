@@ -4,8 +4,9 @@
 # Test environment for tests/run.sh. Sourced, not run.
 #
 # Every test runs in a subshell with its own temporary HOME, a stub `pass`
-# first on PATH and fake stores. The user's real store, config and keys are
-# never reachable: HOME is replaced, system config is off, prompts are off.
+# first on PATH and fake stores. The user's real store, config, keys and
+# install are never reachable: HOME is replaced, the user's own PATH entries
+# are dropped, system config is off, prompts are off.
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
@@ -16,6 +17,16 @@ setup() {
     unset XDG_CONFIG_HOME GIT_DIR GIT_WORK_TREE GIT_CONFIG GIT_CONFIG_PARAMETERS \
           GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM SSH_ASKPASS \
           PASSWORD_STORE_GPG_OPTS LOCKED GPG_WARN EMPTY_FIRST
+    # The user's own PATH entries go, ~/.local/bin above all: install.sh finds
+    # an install by searching PATH and would update the user's real one.
+    local dir real_home=${HOME:?} keep=
+    local -a dirs
+    IFS=: read -r -a dirs <<< "$PATH"
+    for dir in "${dirs[@]}"; do
+        case "$dir" in "$real_home"|"$real_home"/*|"") continue ;; esac
+        keep="${keep:+$keep:}$dir"
+    done
+    PATH=$keep
     export HOME=$T/home
     export GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false LC_ALL=C
     export GIT_CEILING_DIRECTORIES=$T
@@ -32,6 +43,16 @@ setup() {
         echo "stub pass is not first on PATH; refusing to run" >&2
         exit 1
     fi
+    # No copy of this project outside the test directory may be on PATH: a
+    # test that runs install.sh would update it.
+    IFS=: read -r -a dirs <<< "$PATH"
+    for dir in "${dirs[@]}"; do
+        case "$dir" in "$T"/*) continue ;; esac
+        if grep -lsF https://github.com/gernottutner-net/git-credential-pass-agent "$dir"/git-credential-* >/dev/null; then
+            echo "an install of this project is on PATH in $dir; refusing to run" >&2
+            exit 1
+        fi
+    done
 
     # Stores live one level below ~/.password-store, which itself is no store.
     make_store "$HOME/.password-store/good" tok/a tok/b -dash

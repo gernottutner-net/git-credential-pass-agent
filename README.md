@@ -327,7 +327,7 @@ tests/run.sh            # all cases
 tests/run.sh check      # cases whose name contains "check"
 ```
 
-The suite runs offline. Every case gets a temporary `HOME`, a stub `pass` that decrypts nothing, fake stores, a deliberately wrong `PASSWORD_STORE_DIR`, and for real git traffic local HTTP servers that hand requests to `git http-backend`. It never touches your real store. Changes are recorded in [CHANGES.md](CHANGES.md).
+The suite runs offline. Every case gets a temporary `HOME`, a stub `pass` that decrypts nothing, fake stores, a deliberately wrong `PASSWORD_STORE_DIR`, and for real git traffic local HTTP servers that hand requests to `git http-backend`. It never touches your real store, and drops your own `PATH` entries, so it does not reach an install of this project either; with one still on `PATH`, it refuses to run. Changes are recorded in [CHANGES.md](CHANGES.md).
 
 ## Licence
 
