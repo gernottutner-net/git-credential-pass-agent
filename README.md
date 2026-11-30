@@ -8,6 +8,14 @@ Hello! This is the git credential helper I built for my cute agents. Their repos
 
 The project is called git-credential-pass-agent; the commands it installs carry a `gtn-` prefix, `git-credential-gtn-pass-agent` and `git gtn-pass-agent`, so that they do not clash with another tool of the same name.
 
+Install it, then follow the steps under "To do" at the end of the report ([details](#install)):
+
+```bash
+git clone --branch v0.1.1 https://github.com/gernottutner-net/git-credential-pass-agent.git
+cd git-credential-pass-agent
+./install.sh github.com gitlab.example.com
+```
+
 ## Contents
 
 - [What it does](#what-it-does)
@@ -84,7 +92,7 @@ Nothing beyond that is supported. The test suite also uses python3.
 The whole path, once per machine and once per repository. Amber steps are done by this project's commands, grey ones by you; filled amber boxes are the files `install.sh` puts in place:
 
 ```mermaid
-%%{init: {"theme": "base", "flowchart": {"wrappingWidth": 320}, "themeVariables": {"fontFamily": "IBM Plex Mono, SFMono-Regular, Menlo, Consolas, DejaVu Sans Mono, monospace", "background": "#12100d", "primaryColor": "#1c1914", "primaryTextColor": "#e8dcc8", "primaryBorderColor": "#7a6f5d", "lineColor": "#cc8b3c", "clusterBkg": "#12100d", "clusterBorder": "#4c4438", "titleColor": "#ffb347", "edgeLabelBackground": "#12100d", "textColor": "#e8dcc8"}}}%%
+%%{init: {"theme": "base", "flowchart": {"wrappingWidth": 320}, "themeVariables": {"background": "#12100d", "primaryColor": "#1c1914", "primaryTextColor": "#e8dcc8", "primaryBorderColor": "#7a6f5d", "lineColor": "#cc8b3c", "clusterBkg": "#12100d", "clusterBorder": "#4c4438", "titleColor": "#ffb347", "edgeLabelBackground": "#12100d", "textColor": "#e8dcc8"}}}%%
 flowchart TD
     subgraph machine["Once per machine"]
         P["a pass store and its GPG key exist"] --> CL["git clone this repository"]
@@ -93,15 +101,15 @@ flowchart TD
             CP["copy; installs nothing<br>if a path holds a file<br>not from this project"] --> F1["~/.local/bin/<br>git-credential-gtn-pass-agent"]
             CP --> F2["~/.local/bin/<br>git-gtn-pass-agent"]
             CP --> F3["~/.local/share/<br>git-credential-gtn-pass-agent/<br>AGENT-RULES.md"]
-            F1 & F2 & F3 --> CK["check, changing nothing:<br>git ≥ 2.34<br>pass<br>PATH order<br>store and its .gpg-id<br>no storing helper<br>github.com registered<br>rules imported"]
-            CK --> REP["report:<br>ok lines, and the command<br>for each gap;<br>exit 1 if any"]
+            F1 & F2 & F3 --> CK["check, changing nothing:<br>git ≥ 2.34<br>pass ≥ 1.7<br>PATH order<br>store and its .gpg-id<br>no storing helper<br>github.com registered<br>rules imported"]
+            CK --> REP["report: ok, warn or FAIL<br>per item, then To do:<br>one numbered step per FAIL,<br>the install last;<br>exit 1 on FAIL"]
             CK -.- NO["never edits ~/.gitconfig<br>or ~/.claude/CLAUDE.md"]
         end
         CL --> inst
         inst -.- OPT["ⓘ options, see ./install.sh --help<br><br>--name NAME --prefix DIR<br>another command name or place<br><br>--check<br>report only, copies nothing<br><br>run again without options:<br>updates the install found on PATH"]
-        REP --> R["run the lines it printed:<br>register the host, pin the store"]
-        R --> AR["optional: import AGENT-RULES.md<br>in ~/.claude/CLAUDE.md"]
-        AR --> I2{"./install.sh github.com again:<br>nothing missing?"}
+        REP --> R["run the steps under To do:<br>register the host"]
+        R --> AR["optional, as the report lists:<br>import AGENT-RULES.md<br>in ~/.claude/CLAUDE.md,<br>pin the store"]
+        AR --> I2{"the last step's report:<br>Nothing to do?"}
         I2 -- no --> R
     end
     subgraph repo["Once per repository"]
@@ -138,7 +146,7 @@ cd git-credential-pass-agent
 ./install.sh github.com gitlab.example.com
 ```
 
-`install.sh` copies `git-credential-gtn-pass-agent` and `git-gtn-pass-agent` to `~/.local/bin` and the agent rules to `~/.local/share/git-credential-gtn-pass-agent/`. It replaces earlier copies of itself and reports the version change, but if one of those paths holds anything else (a file from another project, a symlink or a directory), it installs nothing and names the path. Then it reports what is missing. It never edits your configuration; it prints the commands instead. For each host you name, it lists the credential helpers git runs for `https://<host>`, from system and global config in the order git runs them. A missing registration or a storing helper is reported as missing; another helper running before this one, or this one registered twice, gets a warning.
+`install.sh` copies `git-credential-gtn-pass-agent` and `git-gtn-pass-agent` to `~/.local/bin` and the agent rules to `~/.local/share/git-credential-gtn-pass-agent/`. It replaces earlier copies of itself and reports the version change, but if one of those paths holds anything else (a file from another project, a symlink or a directory), it installs nothing and names the path. Then it reports, one line per item with `ok`, `warn` or `FAIL`, and ends with what to do: under "To do", one numbered step for each `FAIL` with the exact command, or "Nothing to do." Fixes for warnings come under "Optional". It exits 1 only if something failed. It never edits your configuration; it prints the commands instead. For each host you name, it lists the credential helpers git runs for `https://<host>`, from system and global config in the order git runs them. A missing registration or a storing helper is a `FAIL`; another helper running before this one, or this one registered twice, gets a warning, and so do git or pass older than the tested versions. On a terminal the report is in colour; `NO_COLOR=1` turns that off.
 
 Register the helper once per host, not as a bare `credential.helper`, which would run it for every HTTPS remote:
 
@@ -152,7 +160,7 @@ If your store is not `~/.password-store` itself, pin it:
 git config --global credential.passStore ~/.password-store/git
 ```
 
-`./install.sh --check` reports whether the installed copies match the checkout, and copies nothing.
+`./install.sh --check` reports whether the installed files match the checkout, and copies nothing.
 
 ### Add a host later
 

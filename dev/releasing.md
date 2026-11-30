@@ -44,7 +44,7 @@ A release is due when `[Unreleased]` holds a fix or a change a user would want, 
 
 1. The changes are in CHANGES.md under `[Unreleased]`.
 2. `tests/run.sh` passes in full, with no case skipped (python3 present), and the leak check from `.claude/CLAUDE.md` is clean.
-3. The new version is in the `VERSION=` line of `git-credential-gtn-pass-agent` and `git-gtn-pass-agent`, and in the README: the `git clone --branch vX.Y.Z` line under "Install" and the `git verify-tag` example under "Verifying a release".
+3. The new version is in the `VERSION=` line of `git-credential-gtn-pass-agent` and `git-gtn-pass-agent`, and in the README: the `git clone --branch vX.Y.Z` lines in the opening and under "Install", and the `git verify-tag` example under "Verifying a release".
    `AGENT-RULES.md` has a version of its own, an integer in its `Version:` line: raised by one when the rules' text changed since the previous tag (`git diff v<previous> -- AGENT-RULES.md`), left alone otherwise.
 4. CHANGES.md: `[Unreleased]` becomes `## [x.y.z] - <date> — <name>`, under a fresh empty `[Unreleased]`.
 5. One commit on `main`, subject `Release vX.Y.Z — <name>`. Without a name, the bare version in the heading, the subject and the tag message.

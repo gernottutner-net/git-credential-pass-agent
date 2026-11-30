@@ -14,9 +14,9 @@
 #
 # Run again without options, it updates the install it finds on PATH.
 # It never edits ~/.gitconfig or any other configuration: registrations are
-# the user's decision, so it prints the commands instead. It replaces only
-# earlier copies of this project; if a path holds anything else, it installs
-# nothing.
+# the user's decision, so it prints the commands instead, numbered under
+# "To do" at the end. It replaces only earlier copies of this project; if a
+# path holds anything else, it installs nothing.
 #
 # https://github.com/gernottutner-net/git-credential-pass-agent
 #
@@ -29,6 +29,8 @@ SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 DEFAULT_NAME=gtn-pass-agent
 DEFAULT_PREFIX="${HOME:?}/.local"
 RULES=AGENT-RULES.md
+GIT_TESTED=2.34
+PASS_TESTED=1.7
 
 # Every file of this project names the project's URL; a file without it is
 # someone else's and is never overwritten.
@@ -64,9 +66,98 @@ if [ -n "$prefix_set" ]; then
     while [ "$prefix" != / ] && [ "${prefix%/}" != "$prefix" ]; do prefix=${prefix%/}; done
 fi
 
+# --- report -----------------------------------------------------------------
+# The sections above "To do" only diagnose: one line per item, ok, warn or
+# FAIL in a column of its own, as in `git gtn-pass-agent check`. Every FAIL
+# adds a numbered step under "To do", every warn with a fix an item under
+# "Optional". Commands appear only there, one per line, so they can be copied.
+# "To do" comes last, so it is what stays on screen. Exit 1 if any FAIL.
+
 status=0
-note() { printf '  %-11s %s\n' "$1" "$2"; }
-miss() { note "$1" "$2"; status=1; }
+# Colour only on a terminal; NO_COLOR or TERM=dumb turn it off. Pipes and
+# agents get plain text.
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != dumb ]; then
+    C_OK=$'\e[32m' C_WARN=$'\e[33m' C_FAIL=$'\e[1;31m' C_BOLD=$'\e[1m' C_OFF=$'\e[0m'
+else
+    C_OK= C_WARN= C_FAIL= C_BOLD= C_OFF=
+fi
+
+W=11  # width of the label column, set per section
+# line STATUS LABEL [TEXT]: one report line; STATUS ok, warn, FAIL or empty.
+line() {
+    local c=
+    case $1 in ok) c=$C_OK ;; warn) c=$C_WARN ;; FAIL) c=$C_FAIL; status=1 ;; esac
+    if [ -n "${3:-}" ]; then
+        printf '  %s%-5s%s %-*s %s\n' "$c" "$1" "${c:+$C_OFF}" "$W" "$2" "$3"
+    else
+        printf '  %s%-5s%s %s\n' "$c" "$1" "${c:+$C_OFF}" "$2"
+    fi
+}
+# width LABEL...: the label column wide enough for all of them, at least 11.
+width() { local l; W=11; for l in "$@"; do [ "${#l}" -le "$W" ] || W=${#l}; done; }
+
+# disp PATH: PATH for reading, with ~ for the home directory. Commands keep
+# the full path.
+disp() {
+    case $1 in
+        "$HOME") echo "~" ;;
+        "$HOME"/*) echo "~/${1#"$HOME"/}" ;;
+        *) echo "$1" ;;
+    esac
+}
+
+todo=() todo_cmds=()
+# add_todo TEXT [COMMAND...]: a numbered step; TEXT may run over several lines.
+add_todo() {
+    local t=$1 i
+    shift
+    for i in "${!todo[@]}"; do [ "${todo[$i]}" != "$t" ] || return 0; done
+    todo+=("$t")
+    local IFS=$'\n'
+    todo_cmds+=("$*")
+}
+optional=() optional_cmds=() optional_notes=()
+# add_optional TEXT COMMAND [NOTE]
+add_optional() { optional+=("$1"); optional_cmds+=("$2"); optional_notes+=("${3:-}"); }
+
+# print_cmds LINES: commands, one per line, set off and in bold on a terminal.
+print_cmds() {
+    local c
+    while IFS= read -r c; do
+        [ -z "$c" ] || printf '      %s%s%s\n' "$C_BOLD" "$c" "$C_OFF"
+    done <<< "$1"
+}
+
+# print_todo [norecheck]: the rule line, then the numbered steps or "Nothing to
+# do." The last step is the install, if one is due: its own report is the check,
+# and everything else can be done before it, so that report ends with "Nothing
+# to do" instead of a new list. Otherwise the last step runs the report again.
+print_todo() {
+    local i t first rule
+    echo
+    printf -v rule '%72s' ''
+    echo "${rule// /─}"
+    if [ "${#todo[@]}" -eq 0 ] && [ -z "$install_step" ]; then
+        echo "Nothing to do."
+        return
+    fi
+    if [ -n "$install_step" ]; then
+        add_todo "$install_step; its report should end with \"Nothing to do\":" "$install_again"
+    elif [ -z "${1:-}" ]; then
+        add_todo "Check again; it should end with \"Nothing to do\":" "$recheck_cmd"
+    fi
+    echo "${C_BOLD}To do, in this order:${C_OFF}"
+    for i in "${!todo[@]}"; do
+        echo
+        first=1
+        while IFS= read -r t; do
+            if [ -n "$first" ]; then printf '  %d. %s\n' "$((i + 1))" "$t"; first=
+            else printf '     %s\n' "$t"; fi
+        done <<< "${todo[$i]}"
+        [ -z "${todo_cmds[$i]}" ] || { echo; print_cmds "${todo_cmds[$i]}"; }
+    done
+}
+
 # The scripts carry VERSION=x.y.z; the rules a line Version: <n> of their own,
 # raised only when the rules change.
 version_of() { sed -n 's/^VERSION=//p; s/^Version: //p' "$1" 2>/dev/null; }
@@ -105,8 +196,8 @@ paths_of() {  # paths_of NAME PREFIX: the three installed paths
 removal() {
     local p rm=() d="${2%/}/share/git-credential-$1"
     while IFS= read -r p; do [ -e "$p" ] && rm+=("$p"); done < <(paths_of "$1" "$2")
-    [ "${#rm[@]}" -eq 0 ] || { printf '    rm --'; printf ' %q' "${rm[@]}"; echo; }
-    [ ! -d "$d" ] || echo "    rmdir -- $(printf '%q' "$d")"
+    [ "${#rm[@]}" -eq 0 ] || { printf 'rm --'; printf ' %q' "${rm[@]}"; echo; }
+    [ ! -d "$d" ] || echo "rmdir -- $(printf '%q' "$d")"
 }
 
 mapfile -t found < <(found_installs)
@@ -129,6 +220,17 @@ NAME=${name:-$DEFAULT_NAME}
 PREFIX=${prefix:-$DEFAULT_PREFIX}
 BIN="${PREFIX%/}/bin"
 SHARE="${PREFIX%/}/share/git-credential-$NAME"
+
+# The commands To do gives for running this script again: the options given
+# where they differ from the defaults, and the hosts named.
+install_cmd=./install.sh
+[ "$NAME" = "$DEFAULT_NAME" ] || install_cmd="$install_cmd --name $NAME"
+[ "$PREFIX" = "$DEFAULT_PREFIX" ] || install_cmd="$install_cmd --prefix $(printf '%q' "$PREFIX")"
+hosts_q=
+[ "${#hosts[@]}" -eq 0 ] || hosts_q=$(printf ' %q' "${hosts[@]}")
+install_again="$install_cmd$hosts_q"
+recheck_cmd="${install_cmd/.\/install.sh/./install.sh --check}$hosts_q"
+install_step=  # the text of the install step, if one is due; print_todo puts it last
 
 # The rules name the command an agent is to run. They are installed with the
 # installed name in place of gtn-pass-agent; the scripts are copied unchanged
@@ -153,6 +255,13 @@ dest() {
     esac
 }
 label() { local d; d=$(dest "$1"); echo "${d##*/}"; }
+# vlabel FILE VERSION: the version as the report names it.
+vlabel() {
+    if [ -z "$2" ]; then echo "no version"
+    elif [ "$1" = rules ]; then echo "rules version $2"
+    else echo "$2"
+    fi
+}
 
 # state FILE: what sits where FILE is installed.
 #   missing | same | ours (an other version or edited copy) | link | dir | foreign
@@ -171,78 +280,98 @@ state() {
 
 # refusal FILE STATE: why FILE is not installed over what is there.
 refusal() {
-    local d
-    d=$(dest "$1")
     case $2 in
-        link) echo "$d is a symlink to $(readlink "$d")" ;;
-        dir) echo "$d is a directory" ;;
-        foreign) echo "$d is not from this project" ;;
+        link) echo "a symlink to $(readlink "$(dest "$1")")" ;;
+        dir) echo "a directory" ;;
+        foreign) echo "not from this project" ;;
     esac
 }
 
-# report_conflict: the installs found and how to remove them.
+# add_blocked FILE...: the steps for paths taken by something else.
+add_blocked() {
+    local f t="Move away what is in the way, if it is not needed; it is not a copy of this project:"
+    for f in "$@"; do t="$t"$'\n'"  $(disp "$(dest "$f")"): $(refusal "$f" "$(state "$f")")"; done
+    add_todo "$t"
+    install_step="Then install"
+}
+
+# report_conflict: the installs found and how to remove them. Which install the
+# rest of the report would be about is unsettled, so it stops here.
 report_conflict() {
-    local n p
+    local n p line
+    if [ "$check_only" -eq 1 ]; then echo "Installed files, compared with this checkout:"; else echo "Nothing installed."; fi
     if [ "$conflict" = several ]; then
         echo "  Several installs of this project are on PATH; keep one:"
     else
         echo "  An install of this project is on PATH under another name or prefix:"
     fi
+    W=5
     for line in "${found[@]}"; do
         IFS=$'\t' read -r n p <<< "$line"
-        miss found "$p/bin/git-credential-$n (--name $n --prefix $p)"
+        line FAIL found "$(disp "$p/bin/git-credential-$n") (--name $n --prefix $(disp "$p"))"
     done
     if [ "$conflict" = several ]; then
-        echo "  Remove the others, then run ./install.sh again; it updates the one left."
         for line in "${found[@]}"; do
             IFS=$'\t' read -r n p <<< "$line"
-            echo "  To remove $p/bin/git-credential-$n:"
-            removal "$n" "$p"
+            add_todo "Unless it is the one to keep, remove $p/bin/git-credential-$n:" "$(removal "$n" "$p")"
         done
+        add_todo "Then run the installer again; it updates the one left:" "./install.sh$hosts_q"
     else
-        echo "  You asked for --name $NAME --prefix $PREFIX. To move the install, remove the old one, then run ./install.sh again:"
-        removal "$found_name" "$found_prefix"
-        echo "  Its registrations (credential.<url>.helper $found_name) and agent rules import name the old install."
+        echo "  You asked for --name $NAME --prefix $(disp "$PREFIX")."
+        echo "  Its registrations (credential.<url>.helper $found_name) and the agent rules import name the old install."
         echo "  To update the old install instead, run ./install.sh without --name and --prefix."
+        add_todo "To move the install, remove the old one:" "$(removal "$found_name" "$found_prefix")"
+        add_todo "Then install again:" "$install_again"
     fi
-    # Which install the rest of the report is about is unsettled; it stops here.
+    print_todo norecheck
     exit 1
 }
 
-if [ -n "$conflict" ]; then
-    if [ "$check_only" -eq 1 ]; then echo "Installed copies:"; else echo "Nothing installed."; fi
-    report_conflict
-fi
+[ -z "$conflict" ] || report_conflict
+
+# --- installed files ---------------------------------------------------------
+fd=()
+for f in $FILES; do fd+=("$(disp "$(dest "$f")")"); done
+blocked=()
+for f in $FILES; do
+    case $(state "$f") in link|dir|foreign) blocked+=("$f") ;; esac
+done
 
 if [ "$check_only" -eq 1 ]; then
-    echo "Installed copies:"
-    [ -z "$updating" ] || note found "install at $BIN (--name $NAME --prefix $PREFIX)"
+    [ -z "$updating" ] || echo "Install found on PATH: $(disp "$BIN") (--name $NAME --prefix $(disp "$PREFIX"))"
+    echo "Installed files, compared with this checkout:"
+    width "${fd[@]}"
+    any_missing= any_ours=
     for f in $FILES; do
         d=$(dest "$f")
         st=$(state "$f")
+        here=$(vlabel "$f" "$(version_of "$(src_of "$f")")")
         case $st in
-            missing) miss "$(label "$f")" "NOT INSTALLED" ;;
-            same) note "$(label "$f")" "in sync" ;;
-            ours) miss "$(label "$f")" "DIFFERS from this checkout (installed $(version_of "$d"), here $(version_of "$(src_of "$f")"))" ;;
-            *) miss "$(label "$f")" "IN THE WAY: $(refusal "$f" "$st")" ;;
+            missing) line FAIL "$(disp "$d")" "not installed"; any_missing=1 ;;
+            same) line ok "$(disp "$d")" "same as this checkout ($here)" ;;
+            ours) line FAIL "$(disp "$d")" "older or edited: $(vlabel "$f" "$(version_of "$d")") installed, $here here"; any_ours=1 ;;
+            *) line FAIL "$(disp "$d")" "in the way: $(refusal "$f" "$st")" ;;
         esac
     done
-    [ "$status" -eq 0 ] ||
-        echo "  Running ./install.sh replaces installed copies of this project; keep any change made to them in place first."
+    if [ "${#blocked[@]}" -gt 0 ]; then
+        add_blocked "${blocked[@]}"
+    elif [ -n "$any_ours" ]; then
+        install_step="Update the installed files (replaces edited copies; keep your changes first)"
+    elif [ -n "$any_missing" ]; then
+        install_step="Install the files"
+    fi
 else
-    [ -z "$updating" ] || echo "updating the install found at $BIN (--name $NAME --prefix $PREFIX)"
+    [ -z "$updating" ] || echo "Updating the install found at $(disp "$BIN") (--name $NAME --prefix $(disp "$PREFIX"))"
+    width "${fd[@]}"
     # Decide for all three files first: either all are installed or none.
-    blocked=()
-    for f in $FILES; do
-        case $(state "$f") in link|dir|foreign) blocked+=("$f") ;; esac
-    done
     if [ "${#blocked[@]}" -gt 0 ]; then
         echo "Nothing installed; these paths are taken by something that is not a copy of this project:"
         for f in "${blocked[@]}"; do
-            miss refused "$(refusal "$f" "$(state "$f")")"
+            line FAIL "$(disp "$(dest "$f")")" "in the way: $(refusal "$f" "$(state "$f")")"
         done
-        echo "  Move them away if they are not needed, then run ./install.sh again."
+        add_blocked "${blocked[@]}"
     else
+        echo "Installed files:"
         mkdir -p "${BIN:?}" "${SHARE:?}"
         for f in $FILES; do
             d=$(dest "$f")
@@ -250,37 +379,47 @@ else
             old=$(version_of "$d")
             mode=0755; [ "$f" = rules ] && mode=0644
             install -m "$mode" "$(src_of "$f")" "$d"
-            new=$(version_of "$d")
+            new=$(vlabel "$f" "$(version_of "$d")")
             case $st in
-                missing) echo "installed: $d${new:+ ($new)}" ;;
-                same) echo "unchanged: $d${new:+ ($new)}" ;;
-                ours) echo "replaced:  $d${new:+ ($old -> $new)}" ;;
+                missing) line ok "$(disp "$d")" "installed ($new)" ;;
+                same) line ok "$(disp "$d")" "unchanged ($new)" ;;
+                ours) line ok "$(disp "$d")" "replaced ($(vlabel "$f" "$old") -> $new)" ;;
             esac
         done
     fi
 fi
 
+# --- prerequisites -----------------------------------------------------------
+# Below the tested versions it may still work: a warning, not a failure.
 echo
 echo "Prerequisites:"
+W=11
 gv=$(git --version 2>/dev/null | awk '{print $3}')
 if [ -z "$gv" ]; then
-    miss git "MISSING"
-elif printf '2.34\n%s\n' "$gv" | sort -V -C; then
-    note git "$gv"
+    line FAIL git "missing"
+    add_todo "Install git ($GIT_TESTED or later) from your distribution."
+elif printf '%s\n%s\n' "$GIT_TESTED" "$gv" | sort -V -C; then
+    line ok git "$gv (≥ $GIT_TESTED tested)"
 else
-    miss git "$gv, needs 2.34 or later"
+    line warn git "$gv, not tested: this project is tested with git ≥ $GIT_TESTED"
 fi
 if command -v pass >/dev/null 2>&1; then
     pv=$(pass version 2>/dev/null | sed -n 's/.*v\([0-9][0-9.]*\).*/\1/p' | head -n 1)
-    note pass "${pv:-found, version unknown}"
+    if [ -z "$pv" ]; then
+        line warn pass "found, version unknown (≥ $PASS_TESTED tested)"
+    elif printf '%s\n%s\n' "$PASS_TESTED" "$pv" | sort -V -C; then
+        line ok pass "$pv (≥ $PASS_TESTED tested)"
+    else
+        line warn pass "$pv, not tested: this project is tested with pass ≥ $PASS_TESTED"
+    fi
 else
-    miss pass "MISSING"
+    line FAIL pass "missing"
+    add_todo "Install pass ($PASS_TESTED or later) from your distribution."
 fi
 
 # git dispatches the helper by name from PATH: registered as <name>, it runs
 # `git-credential-<name>`. Installed is not the same as found. Not installed
-# is not a PATH problem either: before the first install, or under --check,
-# the advice is to install, plus the PATH fix only if $BIN is not on PATH.
+# is not a PATH problem either: the step to install comes from the files above.
 bin_on_path() {
     local dir
     local -a dirs
@@ -291,26 +430,28 @@ bin_on_path() {
     done
     return 1
 }
-install_cmd=./install.sh
-[ "$NAME" = "$DEFAULT_NAME" ] || install_cmd="$install_cmd --name $NAME"
-[ "$PREFIX" = "$DEFAULT_PREFIX" ] || install_cmd="$install_cmd --prefix $(printf '%q' "$PREFIX")"
+path_todo=
 for f in helper command; do
     c=$(label "$f")
     found_at=$(command -v "$c" 2>/dev/null || true)
     if [ "$found_at" = "$BIN/$c" ]; then
-        note PATH "$c resolves to $BIN/$c"
+        line ok PATH "$c resolves to $(disp "$BIN/$c")"
     elif [ ! -f "$BIN/$c" ]; then
         if bin_on_path; then
-            miss PATH "$c is not installed in $BIN, which is on PATH: run $install_cmd"
+            line FAIL PATH "$c is not installed in $(disp "$BIN"), which is on PATH"
         else
-            miss PATH "$c is not installed in $BIN, and $BIN is not on PATH: run $install_cmd, then add $BIN to PATH"
+            line FAIL PATH "$c is not installed in $(disp "$BIN"), and $(disp "$BIN") is not on PATH"
+            path_todo="Add $BIN to PATH, in your shell's startup file."
         fi
     elif [ -n "$found_at" ]; then
-        miss PATH "$c resolves to $found_at, not $BIN/$c: put $BIN first on PATH"
+        line FAIL PATH "$c resolves to $(disp "$found_at"), not $(disp "$BIN/$c")"
+        path_todo="Put $BIN before ${found_at%/*} on PATH, in your shell's startup file."
     else
-        miss PATH "$c is not on PATH: add $BIN to PATH"
+        line FAIL PATH "$c is not on PATH"
+        path_todo="Add $BIN to PATH, in your shell's startup file."
     fi
 done
+[ -z "$path_todo" ] || add_todo "$path_todo"
 
 store=$(git config --global --type=path --get credential.passStore 2>/dev/null || true)
 if [ -n "$store" ]; then
@@ -320,15 +461,16 @@ else
 fi
 store=${store%/}
 if [ ! -d "$store" ]; then
-    miss store "$store ($src) does not exist"
-    echo "              set it: git config --global credential.passStore <path of the store>"
+    line FAIL store "$(disp "$store") ($src) does not exist"
+    add_todo "Pin the store, if it lives elsewhere (or create it with pass init):" \
+        "git config --global credential.passStore <path of the store>"
 elif [ ! -f "$store/.gpg-id" ]; then
-    note store "$store ($src) has no .gpg-id"
-    echo "              If your store is a subdirectory, pin it, or every lookup fails:"
-    echo "                git config --global credential.passStore <path of the store>"
-    echo "              Fine as it is if the entries sit in sub-stores and are named with their prefix."
+    line warn store "$(disp "$store") ($src) has no .gpg-id, see Optional"
+    add_optional "Only if your store is a subdirectory of $(disp "$store"), pin it, or every lookup fails:" \
+        "git config --global credential.passStore <path of the store>" \
+        "Not needed if your entries sit in sub-stores and are named with their prefix."
 else
-    note store "$store ($src)"
+    line ok store "$(disp "$store") ($src)"
 fi
 
 # --- credential helpers per host ---------------------------------------------
@@ -364,12 +506,12 @@ helper_kind() {
     esac
 }
 
-# helpers_for URL: sets hvals and hfrom to the helpers that apply to URL; an
-# empty URL takes only the bare credential.helper, which applies to every URL.
-# An empty value resets the list, as it does for git.
+# helpers_for URL: sets hvals, hkeys and hfiles to the helpers that apply to
+# URL; an empty URL takes only the bare credential.helper, which applies to
+# every URL. An empty value resets the list, as it does for git.
 helpers_for() {
     local scope origin kv key val sub
-    hvals=() hfrom=()
+    hvals=() hkeys=() hfiles=()
     while IFS= read -r -d '' scope && IFS= read -r -d '' origin && IFS= read -r -d '' kv; do
         case "$scope" in system|global) ;; *) continue ;; esac
         key=${kv%%$'\n'*}
@@ -379,91 +521,116 @@ helpers_for() {
         sub=${sub%.helper}
         [ "$key" != credential.helper ] || sub=
         if [ -z "$1" ]; then [ -z "$sub" ] || continue; else matches "$sub" "$1" || continue; fi
-        if [ -z "$val" ]; then hvals=() hfrom=(); continue; fi
-        hvals+=("$val") hfrom+=("$origin ($key)")
+        if [ -z "$val" ]; then hvals=() hkeys=() hfiles=(); continue; fi
+        hvals+=("$val") hkeys+=("$key") hfiles+=("${origin#file:}")
     done < <(git config --null --show-scope --show-origin --get-regexp '^credential\.(.*\.)?helper$' 2>/dev/null)
 }
 
+# add_storing_todo I: the step that removes storing helper I of helpers_for,
+# from the file that sets it; sudo where that file is not writable.
+add_storing_todo() {
+    local file=${hfiles[$1]} cmd
+    if [ "$file" = "$HOME/.gitconfig" ]; then
+        cmd="git config --global"
+    else
+        cmd="git config --file $(printf '%q' "$file")"
+        [ -w "$file" ] || cmd="sudo $cmd"
+    fi
+    cmd="$cmd --fixed-value --unset-all $(printf '%q' "${hkeys[$1]}") $(printf '%q' "${hvals[$1]}")"
+    add_todo "Remove the storing helper ${hvals[$1]} from $(disp "$file"): it records the tokens this helper hands out and can hand them to other repositories:" "$cmd"
+}
+
 echo
-missing=()
-any_storing=
 if [ "${#hosts[@]}" -gt 0 ]; then
     echo "Credential helpers per host, from system and global config, in the order git runs them:"
+    urls=()
+    for h in "${hosts[@]}"; do urls+=("https://$h"); done
+    width "${urls[@]}"
     for h in "${hosts[@]}"; do
         u=https://$h
         helpers_for "$u"
-        n_ours=0 before=
+        n_ours=0 before= ctx=()
         for i in "${!hvals[@]}"; do
+            from="$(disp "${hfiles[$i]}") (${hkeys[$i]})"
             case $(helper_kind "${hvals[$i]}") in
-                ours)
-                    n_ours=$((n_ours + 1))
-                    note "$u" "helper ${hvals[$i]}, from ${hfrom[$i]}"
-                    ;;
-                storing)
-                    any_storing=1
-                    miss "$u" "STORING helper ${hvals[$i]}, from ${hfrom[$i]}"
-                    ;;
-                other)
-                    [ "$n_ours" -gt 0 ] || before="$before ${hvals[$i]}"
-                    note "$u" "helper ${hvals[$i]}, from ${hfrom[$i]}"
-                    ;;
+                ours) n_ours=$((n_ours + 1)); ctx+=("|runs ${hvals[$i]}, from $from") ;;
+                storing) ctx+=("FAIL|runs storing helper ${hvals[$i]}, from $from"); add_storing_todo "$i" ;;
+                other) [ "$n_ours" -gt 0 ] || before="$before ${hvals[$i]}"; ctx+=("|runs ${hvals[$i]}, from $from") ;;
             esac
         done
         if [ "$n_ours" -eq 0 ]; then
-            miss "$u" "NOT registered"; missing+=("$h")
+            line FAIL "$u" "$NAME not registered"
+            key="credential.https://$h.helper"
+            mapfile -t cur < <(git config --global --get-all "$key" 2>/dev/null)
+            case ${#cur[@]} in
+                0) add_todo "Register the helper for $h:" "git config --global $key $NAME" ;;
+                1) add_todo "Register the helper for $h (replaces ${cur[0]} under the same key):" "git config --global $key $NAME" ;;
+                *) add_todo "Register the helper for $h (adds it to the ${#cur[@]} helpers under the same key):" "git config --global --add $key $NAME" ;;
+            esac
         else
-            note "$u" "registered"
+            line ok "$u" "$NAME registered"
             [ "$n_ours" -eq 1 ] ||
-                note "$u" "warning: $NAME is registered $n_ours times; remove the duplicates"
+                line warn "$u" "$NAME is registered $n_ours times; remove the duplicates"
             [ -z "$before" ] ||
-                note "$u" "warning: $NAME runs after:$before; an answer from those wins"
+                line warn "$u" "$NAME runs after:$before; an answer from those wins"
         fi
+        for c in "${ctx[@]}"; do line "${c%%|*}" "$u" "${c#*|}"; done
     done
-    [ -z "$any_storing" ] ||
-        echo "  Remove the storing helpers for these hosts: they record the tokens this helper hands out and can hand them to other repositories."
 else
+    echo "Credential helpers, from system and global config:"
     helpers_for ""
-    storing=()
+    n_storing=0
     for i in "${!hvals[@]}"; do
-        [ "$(helper_kind "${hvals[$i]}")" != storing ] || storing+=("${hvals[$i]}")
+        [ "$(helper_kind "${hvals[$i]}")" = storing ] || continue
+        n_storing=$((n_storing + 1))
+        line FAIL helpers "a storing helper applies to every host: ${hvals[$i]}, from $(disp "${hfiles[$i]}") (${hkeys[$i]})"
+        add_storing_todo "$i"
     done
-    [ "${#storing[@]}" -eq 0 ] ||
-        miss helpers "a storing helper applies to every host: ${storing[*]} - it records the tokens this helper hands out"
-    echo "Registrations of $NAME in ~/.gitconfig:"
+    [ "$n_storing" -gt 0 ] || line ok helpers "no storing helper applies to every host"
     registered=$(git config --global --get-regexp '^credential\..+\.helper$' 2>/dev/null |
                  awk -v n="$NAME" '$2 == n { k = $1; sub(/^credential\./, "", k); sub(/\.helper$/, "", k); print k }')
     if [ -n "$registered" ]; then
-        printf '%s\n' "$registered" | while read -r u; do note "$u" registered; done
+        while read -r u; do line ok registered "$NAME for $u, in ~/.gitconfig"; done <<< "$registered"
     else
-        note "(none)" "name your hosts as arguments, e.g. ./install.sh github.com"
+        line "" registered "$NAME for no host in ~/.gitconfig; name your hosts to check them: $install_cmd --check github.com"
     fi
 fi
-if [ "${#missing[@]}" -gt 0 ]; then
-    echo "  Register per host, not as a bare credential.helper, which would run it for every HTTPS remote:"
-    for h in "${missing[@]}"; do
-        echo "    git config --global credential.https://$h.helper $NAME"
-    done
-fi
 
+# --- agent rules -------------------------------------------------------------
 echo
 echo "Agent rules:"
 case "$SHARE" in
     "$HOME"/*) import="@~/${SHARE#"$HOME"/}/$RULES" ;;
     *) import="@$SHARE/$RULES" ;;
 esac
+W=19
 if grep -qsF "@$SHARE/$RULES" "$HOME/.claude/CLAUDE.md" ||
    grep -qsF "$import" "$HOME/.claude/CLAUDE.md"; then
-    note imported "in ~/.claude/CLAUDE.md"
+    line ok "~/.claude/CLAUDE.md" "imports them"
 else
-    echo "  To load them into every Claude Code session, add this line to ~/.claude/CLAUDE.md:"
-    echo "    $import"
-    echo "  Other agents: point them at $SHARE/$RULES"
+    line warn "~/.claude/CLAUDE.md" "does not import them, see Optional"
+    add_optional "Load the agent rules into every Claude Code session: add this line to ~/.claude/CLAUDE.md" \
+        "$import" \
+        "Other agents: point them at $SHARE/$RULES"$'\n'"The rules tell agents to run 'git $NAME check' when git authentication fails."
 fi
-echo "  They tell agents to run 'git $NAME check' when git authentication fails."
+
+# --- optional, per repository, to do -----------------------------------------
+if [ "${#optional[@]}" -gt 0 ]; then
+    echo
+    echo "Optional:"
+    for i in "${!optional[@]}"; do
+        echo
+        echo "  ${optional[$i]}"
+        echo
+        print_cmds "${optional_cmds[$i]}"
+        [ -z "${optional_notes[$i]}" ] || { echo; while IFS= read -r t; do echo "    $t"; done <<< "${optional_notes[$i]}"; }
+    done
+fi
 
 echo
-echo "Per repository, name its entry (nothing is derived), then check:"
-echo "  git config credential.https://<host>.passEntry <entry>"
-echo "  git $NAME check"
+echo "Then, per repository: name its entry (nothing is derived), then check:"
+echo
+print_cmds "git config credential.https://<host>.passEntry <entry>"$'\n'"git $NAME check"
 
+print_todo
 exit "$status"

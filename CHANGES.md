@@ -4,9 +4,16 @@ All notable changes to this project. Versions follow [semver](https://semver.org
 
 ## [Unreleased]
 
+### 2026-12-01
+
+#### Changed
+- README install diagram follows the new report: ok, warn or FAIL per item, then To do with the install last; the user runs the steps under To do until the last step's report says "Nothing to do"; pinning the store is optional, beside the rules import; the check names pass ≥ 1.7. No font list in the diagram's init line, as in the request diagram, since GitHub cut off text with one.
+- README: the install commands also in the opening, above the contents, with a pointer to the steps under "To do"; they stay under "Install" as well. `dev/releasing.md` names both clone lines for the version bump.
+
 ### 2026-11-30
 
 #### Changed
+- `install.sh` report: one line per item with `ok`, `warn` or `FAIL` in a column, as in `check`; installed files shown with their full paths and compared with the checkout. It ends with "To do": one numbered step per `FAIL`, each with its exact command on a line of its own; the last step is the install when one is due, whose own report then ends with "Nothing to do.", and otherwise a re-run of the report. Or "Nothing to do." Warnings with a fix go under "Optional", above it. Before, the commands sat in the middle of the sections, among hints that needed nothing done. A registration that replaces another helper under the same key says so; under a key with several helpers the command uses `--add`. A storing helper now gets its removal command, from the file that sets it. git and pass older than the tested versions are a warning, "not tested", instead of a failure; pass's version is now compared too. Colour on a terminal only, off with `NO_COLOR`.
 - Tests: the setup drops the user's own `PATH` entries and refuses to run while an install of this project is still on `PATH`. Before, with an install in `~/.local/bin`, the install tests found it through the inherited `PATH`, and `install.sh` rewrote the user's installed files with the checkout's.
 - `dev/releasing.md`, "GitHub releases": the install lines in the release notes are clone and `./install.sh` only, without `git verify-tag`. In a fresh clone `gpg.ssh.allowedSignersFile` is not set, so `git verify-tag` failed and the `&&` chain never reached `./install.sh`. The README section "Verifying a release" stays for those who check by hand.
 

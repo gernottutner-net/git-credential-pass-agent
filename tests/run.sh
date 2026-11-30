@@ -456,34 +456,53 @@ fresh_install() {
     rm -f "$HOME/.local/bin/"git-*
     OUT=$("$ROOT/install.sh" "$@" 2>&1); RC=$?
 }
+# assert_row TEXT / lacks_row TEXT: a report line in OUT, matched with runs of
+# spaces squeezed, so without the column padding: "ok git 2.34.1 (...)".
+assert_row() { assert_has "$(printf '%s' "$OUT" | tr -s ' ')" "$1"; }
+lacks_row() { assert_lacks "$(printf '%s' "$OUT" | tr -s ' ')" "$1"; }
+# todo_cmds: the commands under "To do" in OUT, one per line, as printed.
+todo_cmds() { printf '%s\n' "$OUT" | sed -n '/^To do, in this order:/,$s/^      //p'; }
+# run_todo: run every command under "To do" but the last, which checks again,
+# in plain bash.
+run_todo() { todo_cmds | head -n -1 | bash || fail "printed commands failed: $(todo_cmds)"; }
+vers() { v=$(sed -n 's/^VERSION=//p' "$ROOT/git-gtn-pass-agent"); r=$(sed -n 's/^Version: //p' "$ROOT/AGENT-RULES.md"); }
 
 t50_install_copies_and_check_is_in_sync() {
-    git config --global credential.https://github.com.helper gtn-pass-agent
+    local f v r
+    vers
     fresh_install github.com
     assert_eq "$RC" 0 "$OUT"
-    local f
     for f in git-credential-gtn-pass-agent git-gtn-pass-agent; do
         [ -f "$HOME/.local/bin/$f" ] && [ ! -L "$HOME/.local/bin/$f" ] || fail "$f not copied"
         assert_eq "$(stat -c %a "$HOME/.local/bin/$f")" 755 "$f mode"
     done
     assert_eq "$(stat -c %a "$HOME/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md")" 644
-    assert_has "$OUT" "https://github.com registered"
+    assert_row "ok ~/.local/bin/git-credential-gtn-pass-agent installed ($v)"
+    assert_row "ok https://github.com gtn-pass-agent registered"
+    assert_has "$OUT" "Nothing to do."
     OUT=$("$ROOT/install.sh" --check 2>&1); RC=$?
     assert_eq "$RC" 0 "$OUT"
-    assert_has "$OUT" "git-gtn-pass-agent in sync"
+    assert_row "ok ~/.local/bin/git-gtn-pass-agent same as this checkout ($v)"
+    assert_row "ok ~/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md same as this checkout (rules version $r)"
+    assert_lacks "$OUT" "To do"
 }
 
 t51_check_before_install_and_after_a_change() {
+    local v r
+    vers
     rm -f "$HOME/.local/bin/"git-*
     OUT=$("$ROOT/install.sh" --check 2>&1); RC=$?
     assert_eq "$RC" 1
-    assert_has "$OUT" "git-credential-gtn-pass-agent NOT INSTALLED"
+    assert_row "FAIL ~/.local/bin/git-credential-gtn-pass-agent not installed"
+    assert_has "$OUT" "1. Install the files; its report should end with \"Nothing to do\":"
+    assert_eq "$(todo_cmds)" "./install.sh"
     [ ! -e "$HOME/.local/bin/git-credential-gtn-pass-agent" ] || fail "--check copied a file"
     fresh_install
     echo "# edited in place" >> "$HOME/.local/bin/git-gtn-pass-agent"
     OUT=$("$ROOT/install.sh" --check 2>&1); RC=$?
     assert_eq "$RC" 1
-    assert_has "$OUT" "git-gtn-pass-agent DIFFERS from this checkout"
+    assert_row "FAIL ~/.local/bin/git-gtn-pass-agent older or edited: $v installed, $v here"
+    assert_has "$OUT" "1. Update the installed files (replaces edited copies; keep your changes first); its report should end with \"Nothing to do\":"
 }
 
 t52_install_never_edits_gitconfig_and_prints_missing_registrations() {
@@ -493,25 +512,25 @@ t52_install_never_edits_gitconfig_and_prints_missing_registrations() {
     fresh_install github.com gitlab.example.com
     assert_eq "$(sha256sum < "$HOME/.gitconfig")" "$before" ".gitconfig changed"
     assert_eq "$RC" 1
-    assert_has "$OUT" "https://gitlab.example.com NOT registered"
-    assert_has "$OUT" "git config --global credential.https://gitlab.example.com.helper gtn-pass-agent"
-    assert_lacks "$OUT" "credential.https://github.com.helper gtn-pass-agent"
-    # A host added later: --check reports it and prints its registration.
-    OUT=$("$ROOT/install.sh" --check github.com gitlab.example.com 2>&1); RC=$?
-    assert_eq "$RC" 1 "$OUT"
-    assert_has "$OUT" "https://gitlab.example.com NOT registered"
-    assert_has "$OUT" "git config --global credential.https://gitlab.example.com.helper gtn-pass-agent"
-    git config --global credential.https://gitlab.example.com.helper gtn-pass-agent
+    assert_row "FAIL https://gitlab.example.com gtn-pass-agent not registered"
+    assert_has "$OUT" "1. Register the helper for gitlab.example.com:"
+    assert_eq "$(todo_cmds)" "git config --global credential.https://gitlab.example.com.helper gtn-pass-agent
+./install.sh --check github.com gitlab.example.com"
+    # The printed commands, run in plain bash, leave nothing to do.
+    run_todo
     OUT=$("$ROOT/install.sh" --check github.com gitlab.example.com 2>&1); RC=$?
     assert_eq "$RC" 0 "$OUT"
-    assert_has "$OUT" "https://gitlab.example.com registered"
+    assert_row "ok https://gitlab.example.com gtn-pass-agent registered"
+    assert_has "$OUT" "Nothing to do."
 }
 
 t53_install_warns_about_an_unpinned_store() {
     git config --global --unset credential.passStore
     fresh_install
-    assert_has "$OUT" "$HOME/.password-store (default; credential.passStore is not set) has no .gpg-id"
-    assert_has "$OUT" "git config --global credential.passStore <path of the store>"
+    assert_eq "$RC" 0 "$OUT"
+    assert_row "warn store ~/.password-store (default; credential.passStore is not set) has no .gpg-id, see Optional"
+    assert_has "$OUT" "      git config --global credential.passStore <path of the store>"
+    assert_has "$OUT" "Nothing to do."
 }
 
 t54_install_reports_path_and_storing_helper() {
@@ -519,35 +538,40 @@ t54_install_reports_path_and_storing_helper() {
     git config --global --add credential.helper cache
     fresh_install
     assert_eq "$RC" 1
-    assert_has "$OUT" "git-gtn-pass-agent resolves to $T/bin/git-gtn-pass-agent, not $HOME/.local/bin/git-gtn-pass-agent"
-    assert_has "$OUT" "a storing helper applies to every host: cache"
-    assert_has "$OUT" "pass        1.7.4"
+    assert_row "FAIL PATH git-gtn-pass-agent resolves to $T/bin/git-gtn-pass-agent, not ~/.local/bin/git-gtn-pass-agent"
+    assert_has "$OUT" "Put $HOME/.local/bin before $T/bin on PATH, in your shell's startup file."
+    assert_row "FAIL helpers a storing helper applies to every host: cache, from ~/.gitconfig (credential.helper)"
+    assert_has "$(todo_cmds)" "git config --global --fixed-value --unset-all credential.helper cache"
+    assert_row "ok pass 1.7.4 (≥ 1.7 tested)"
+    todo_cmds | grep -- --unset-all | bash || fail "printed removal failed"
+    assert_eq "$(git config --global --get-all credential.helper)" "" "storing helper left"
 }
 
 t55_install_reports_the_rules_import() {
     fresh_install
-    assert_has "$OUT" "@~/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md"
+    assert_row "warn ~/.claude/CLAUDE.md does not import them, see Optional"
+    assert_has "$OUT" "      @~/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md"
     mkdir -p "$HOME/.claude"
     echo "@~/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md" > "$HOME/.claude/CLAUDE.md"
     fresh_install
-    assert_has "$OUT" "imported    in ~/.claude/CLAUDE.md"
+    assert_row "ok ~/.claude/CLAUDE.md imports them"
+    assert_lacks "$OUT" "@~/.local/share"
 }
 
 t56_install_replaces_an_earlier_copy_and_reports_versions() {
     local v r
-    v=$(sed -n 's/^VERSION=//p' "$ROOT/git-gtn-pass-agent")
+    vers
     fresh_install
     sed -i 's/^VERSION=.*/VERSION=0.0.0-old/' "$HOME/.local/bin/git-gtn-pass-agent"
     OUT=$("$ROOT/install.sh" 2>&1); RC=$?
-    assert_has "$OUT" "replaced:  $HOME/.local/bin/git-gtn-pass-agent (0.0.0-old -> $v)"
-    assert_has "$OUT" "unchanged: $HOME/.local/bin/git-credential-gtn-pass-agent ($v)"
+    assert_row "ok ~/.local/bin/git-gtn-pass-agent replaced (0.0.0-old -> $v)"
+    assert_row "ok ~/.local/bin/git-credential-gtn-pass-agent unchanged ($v)"
     cmp -s "$ROOT/git-gtn-pass-agent" "$HOME/.local/bin/git-gtn-pass-agent" || fail "earlier copy not replaced"
-    r=$(sed -n 's/^Version: //p' "$ROOT/AGENT-RULES.md")
     sed -i 's/^Version: .*/Version: 0/' "$HOME/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md"
     OUT=$("$ROOT/install.sh" --check 2>&1)
-    assert_has "$OUT" "AGENT-RULES.md DIFFERS from this checkout (installed 0, here $r)"
+    assert_row "FAIL ~/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md older or edited: rules version 0 installed, rules version $r here"
     OUT=$("$ROOT/install.sh" 2>&1)
-    assert_has "$OUT" "replaced:  $HOME/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md (0 -> $r)"
+    assert_row "ok ~/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md replaced (rules version 0 -> rules version $r)"
     [ ! -e "$HOME/.local/bin/git-gtn-pass-agent.bak" ] || fail "a backup was left"
 }
 
@@ -557,14 +581,16 @@ t57_install_refuses_a_foreign_file_and_installs_nothing() {
     OUT=$("$ROOT/install.sh" 2>&1); RC=$?
     assert_eq "$RC" 1
     assert_has "$OUT" "Nothing installed"
-    assert_has "$OUT" "$HOME/.local/bin/git-gtn-pass-agent is not from this project"
+    assert_row "FAIL ~/.local/bin/git-gtn-pass-agent in the way: not from this project"
+    assert_has "$OUT" "~/.local/bin/git-gtn-pass-agent: not from this project"
+    assert_has "$OUT" "2. Then install; its report should end with \"Nothing to do\":"
     assert_eq "$(cat "$HOME/.local/bin/git-gtn-pass-agent")" "#!/bin/sh
 echo someone else" "foreign file changed"
     [ ! -e "$HOME/.local/bin/git-credential-gtn-pass-agent" ] || fail "helper installed beside a refusal"
     [ ! -e "$HOME/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md" ] || fail "rules installed beside a refusal"
     OUT=$("$ROOT/install.sh" --check 2>&1); RC=$?
     assert_eq "$RC" 1
-    assert_has "$OUT" "git-gtn-pass-agent IN THE WAY: $HOME/.local/bin/git-gtn-pass-agent is not from this project"
+    assert_row "FAIL ~/.local/bin/git-gtn-pass-agent in the way: not from this project"
 }
 
 t58_install_refuses_a_symlink_and_a_directory() {
@@ -572,14 +598,15 @@ t58_install_refuses_a_symlink_and_a_directory() {
     mkdir -p "$HOME/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md"
     OUT=$("$ROOT/install.sh" 2>&1); RC=$?
     assert_eq "$RC" 1
-    assert_has "$OUT" "$HOME/.local/bin/git-credential-gtn-pass-agent is a symlink to $ROOT/git-credential-gtn-pass-agent"
-    assert_has "$OUT" "$HOME/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md is a directory"
+    assert_row "FAIL ~/.local/bin/git-credential-gtn-pass-agent in the way: a symlink to $ROOT/git-credential-gtn-pass-agent"
+    assert_row "FAIL ~/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md in the way: a directory"
     [ -L "$HOME/.local/bin/git-gtn-pass-agent" ] || fail "symlink replaced"
     [ -z "$(ls -A "$HOME/.local/share/git-credential-gtn-pass-agent/AGENT-RULES.md")" ] || fail "copied into the directory"
 }
 
 t59_install_with_name_and_prefix() {
-    local o=$T/opt
+    local o=$T/opt v r
+    vers
     fresh_install --name gcp --prefix "$o" github.com
     cmp -s "$ROOT/git-credential-gtn-pass-agent" "$o/bin/git-credential-gcp" || fail "helper not copied unchanged"
     cmp -s "$ROOT/git-gtn-pass-agent" "$o/bin/git-gcp" || fail "command not copied unchanged"
@@ -587,15 +614,17 @@ t59_install_with_name_and_prefix() {
         fail "rules: not the checkout with the name filled in"
     assert_has "$(cat "$o/share/git-credential-gcp/AGENT-RULES.md")" "run \`git gcp check\`"
     [ -z "$(ls -A "$HOME/.local/bin")" ] || fail "something installed into ~/.local/bin"
-    assert_has "$OUT" "installed: $o/bin/git-gcp"
-    assert_has "$OUT" "git-credential-gcp is not on PATH: add $o/bin to PATH"
-    assert_has "$OUT" "git config --global credential.https://github.com.helper gcp"
-    assert_has "$OUT" "    @$o/share/git-credential-gcp/AGENT-RULES.md"
-    assert_has "$OUT" "They tell agents to run 'git gcp check'"
-    assert_has "$OUT" "  git gcp check"
+    assert_row "ok $o/bin/git-gcp installed ($v)"
+    assert_row "FAIL PATH git-credential-gcp is not on PATH"
+    assert_has "$OUT" "Add $o/bin to PATH, in your shell's startup file."
+    assert_has "$(todo_cmds)" "git config --global credential.https://github.com.helper gcp"
+    assert_has "$(todo_cmds)" "./install.sh --check --name gcp --prefix $o github.com"
+    assert_has "$OUT" "      @$o/share/git-credential-gcp/AGENT-RULES.md"
+    assert_has "$OUT" "The rules tell agents to run 'git gcp check'"
+    assert_has "$OUT" "      git gcp check"
     OUT=$("$ROOT/install.sh" --check --name gcp --prefix "$o/" 2>&1)
-    assert_has "$OUT" "git-gcp     in sync"
-    assert_has "$OUT" "AGENT-RULES.md in sync"
+    assert_row "ok $o/bin/git-gcp same as this checkout ($v)"
+    assert_row "ok $o/share/git-credential-gcp/AGENT-RULES.md same as this checkout (rules version $r)"
 }
 
 t60_renamed_install_runs_and_checks() {
@@ -623,37 +652,39 @@ t60_renamed_install_runs_and_checks() {
 }
 
 t61_rerun_without_options_updates_the_found_install() {
-    local v
-    v=$(sed -n 's/^VERSION=//p' "$ROOT/git-gtn-pass-agent")
+    local v r
+    vers
     fresh_install --name gcp --prefix "$T/opt"
     export PATH="$T/opt/bin:$PATH"
     sed -i 's/^VERSION=.*/VERSION=0.0.0-old/' "$T/opt/bin/git-gcp"
     OUT=$("$ROOT/install.sh" 2>&1)
-    assert_has "$OUT" "updating the install found at $T/opt/bin (--name gcp --prefix $T/opt)"
-    assert_has "$OUT" "replaced:  $T/opt/bin/git-gcp (0.0.0-old -> $v)"
+    assert_has "$OUT" "Updating the install found at $T/opt/bin (--name gcp --prefix $T/opt)"
+    assert_row "ok $T/opt/bin/git-gcp replaced (0.0.0-old -> $v)"
     [ -z "$(ls -A "$HOME/.local/bin")" ] || fail "something installed into ~/.local/bin"
     OUT=$("$ROOT/install.sh" --check 2>&1)
-    assert_has "$OUT" "git-gcp     in sync"
+    assert_row "ok $T/opt/bin/git-gcp same as this checkout ($v)"
 }
 
 t62_install_refuses_options_that_contradict_the_found_install() {
-    local d=$HOME/.local
+    local d=$HOME/.local v r
+    vers
     fresh_install
     OUT=$("$ROOT/install.sh" --name gcp 2>&1); RC=$?
     assert_eq "$RC" 1 "$OUT"
     assert_has "$OUT" "Nothing installed."
-    assert_has "$OUT" "found       $d/bin/git-credential-gtn-pass-agent (--name gtn-pass-agent --prefix $d)"
-    assert_has "$OUT" "You asked for --name gcp --prefix $d."
-    assert_has "$OUT" "rm -- $d/bin/git-credential-gtn-pass-agent $d/bin/git-gtn-pass-agent $d/share/git-credential-gtn-pass-agent/AGENT-RULES.md"
-    assert_has "$OUT" "rmdir -- $d/share/git-credential-gtn-pass-agent"
+    assert_row "FAIL found ~/.local/bin/git-credential-gtn-pass-agent (--name gtn-pass-agent --prefix ~/.local)"
+    assert_has "$OUT" "You asked for --name gcp --prefix ~/.local."
+    assert_eq "$(todo_cmds)" "rm -- $d/bin/git-credential-gtn-pass-agent $d/bin/git-gtn-pass-agent $d/share/git-credential-gtn-pass-agent/AGENT-RULES.md
+rmdir -- $d/share/git-credential-gtn-pass-agent
+./install.sh --name gcp"
     assert_lacks "$OUT" "Prerequisites:" "report goes on about an install that did not happen"
     [ ! -e "$d/bin/git-gcp" ] || fail "installed beside the found install"
     [ -f "$d/bin/git-gtn-pass-agent" ] || fail "found install touched"
     # The printed lines remove it, in plain bash; then the new name installs.
-    printf '%s\n' "$OUT" | sed -n 's/^    \(rm\|rmdir\) /\1 /p' | bash || fail "printed removal failed"
-    [ -z "$(ls -A "$d/bin")" ] && [ ! -e "$d/share/git-credential-gtn-pass-agent" ] || fail "removal left files"
+    run_todo
+    [ ! -e "$d/bin/git-gtn-pass-agent" ] && [ ! -e "$d/share/git-credential-gtn-pass-agent" ] || fail "removal left files"
     OUT=$("$ROOT/install.sh" --name gcp 2>&1)
-    assert_has "$OUT" "installed: $d/bin/git-gcp"
+    assert_row "ok ~/.local/bin/git-gcp installed ($v)"
 }
 
 t63_install_refuses_when_several_installs_are_on_path() {
@@ -665,9 +696,9 @@ t63_install_refuses_when_several_installs_are_on_path() {
     assert_eq "$RC" 1 "$OUT"
     assert_has "$OUT" "Nothing installed."
     assert_has "$OUT" "Several installs of this project are on PATH; keep one"
-    assert_has "$OUT" "found       $T/opt/bin/git-credential-gcp (--name gcp --prefix $T/opt)"
-    assert_has "$OUT" "found       $HOME/.local/bin/git-credential-gtn-pass-agent"
-    assert_has "$OUT" "rm -- $T/opt/bin/git-credential-gcp"
+    assert_row "FAIL found $T/opt/bin/git-credential-gcp (--name gcp --prefix $T/opt)"
+    assert_row "FAIL found ~/.local/bin/git-credential-gtn-pass-agent"
+    assert_has "$(todo_cmds)" "rm -- $T/opt/bin/git-credential-gcp"
     [ ! -e "$T/opt/bin/git-gcp" ] || fail "installed although several were found"
     OUT=$("$ROOT/install.sh" --check 2>&1); RC=$?
     assert_eq "$RC" 1
@@ -701,6 +732,7 @@ t66_install_lists_the_helpers_per_host() {
     unset GIT_CONFIG_NOSYSTEM
     export GIT_CONFIG_SYSTEM=$T/gitconfig-system
     git config --system credential.https://github.com.helper '!echo other'
+    git config --system credential.https://codeberg.org.helper cache
     git config --global --add credential.https://github.com.helper gtn-pass-agent
     git config --global --add credential.https://gitlab.example.com.helper store
     new_repo "$T/r"
@@ -708,14 +740,25 @@ t66_install_lists_the_helpers_per_host() {
     fresh_install github.com gitlab.example.com codeberg.org
     OUT=$(cd "$T/r" && "$ROOT/install.sh" github.com gitlab.example.com codeberg.org 2>&1); RC=$?
     assert_eq "$RC" 1 "$OUT"
-    assert_has "$OUT" "https://github.com helper !echo other, from file:$T/gitconfig-system (credential.https://github.com.helper)"
-    assert_has "$OUT" "https://github.com warning: gtn-pass-agent is registered 2 times"
-    assert_has "$OUT" "https://github.com warning: gtn-pass-agent runs after: !echo other; an answer from those wins"
-    assert_has "$OUT" "https://gitlab.example.com STORING helper store, from file:$HOME/.gitconfig (credential.https://gitlab.example.com.helper)"
-    assert_has "$OUT" "https://gitlab.example.com registered"
-    assert_has "$OUT" "Remove the storing helpers for these hosts"
-    assert_has "$OUT" "https://codeberg.org NOT registered"
-    assert_has "$OUT" "git config --global credential.https://codeberg.org.helper gtn-pass-agent"
+    assert_row "https://github.com runs !echo other, from $T/gitconfig-system (credential.https://github.com.helper)"
+    assert_row "warn https://github.com gtn-pass-agent is registered 2 times; remove the duplicates"
+    assert_row "warn https://github.com gtn-pass-agent runs after: !echo other; an answer from those wins"
+    assert_row "FAIL https://gitlab.example.com runs storing helper store, from ~/.gitconfig (credential.https://gitlab.example.com.helper)"
+    assert_row "ok https://gitlab.example.com gtn-pass-agent registered"
+    assert_has "$OUT" "Remove the storing helper store from ~/.gitconfig"
+    assert_row "FAIL https://codeberg.org gtn-pass-agent not registered"
+    assert_row "FAIL https://codeberg.org runs storing helper cache, from $T/gitconfig-system (credential.https://codeberg.org.helper)"
+    assert_eq "$(todo_cmds)" "git config --global --fixed-value --unset-all credential.https://gitlab.example.com.helper store
+git config --file $T/gitconfig-system --fixed-value --unset-all credential.https://codeberg.org.helper cache
+git config --global credential.https://codeberg.org.helper gtn-pass-agent
+./install.sh --check github.com gitlab.example.com codeberg.org"
+    # The printed commands, run in plain bash, leave only the warnings.
+    run_todo
+    OUT=$("$ROOT/install.sh" --check github.com gitlab.example.com codeberg.org 2>&1); RC=$?
+    assert_eq "$RC" 0 "$OUT"
+    lacks_row "runs storing helper"
+    assert_row "ok https://codeberg.org gtn-pass-agent registered"
+    assert_has "$OUT" "Nothing to do."
 }
 
 t67_install_per_host_check_honours_reset_and_name() {
@@ -723,18 +766,18 @@ t67_install_per_host_check_honours_reset_and_name() {
     # the list before the host's own helper.
     git config --global --add credential.helper cache
     fresh_install github.com
-    assert_has "$OUT" "https://github.com STORING helper cache, from file:$HOME/.gitconfig (credential.helper)"
+    assert_row "FAIL https://github.com runs storing helper cache, from ~/.gitconfig (credential.helper)"
     git config --global --unset credential.https://github.com.helper
     git config --global --add credential.https://github.com.helper ""
     git config --global --add credential.https://github.com.helper gtn-pass-agent
     OUT=$("$ROOT/install.sh" github.com 2>&1)
-    assert_lacks "$OUT" "https://github.com STORING"
-    assert_has "$OUT" "https://github.com registered"
+    lacks_row "runs storing helper"
+    assert_row "ok https://github.com gtn-pass-agent registered"
     # Under another name, gtn-pass-agent is someone else's helper.
     fresh_install --name gcp --prefix "$T/opt" github.com
-    assert_has "$OUT" "https://github.com helper gtn-pass-agent, from"
-    assert_has "$OUT" "https://github.com NOT registered"
-    assert_has "$OUT" "git config --global credential.https://github.com.helper gcp"
+    assert_row "https://github.com runs gtn-pass-agent, from ~/.gitconfig"
+    assert_row "FAIL https://github.com gcp not registered"
+    assert_has "$(todo_cmds)" "git config --global --add credential.https://github.com.helper gcp"
 }
 
 t68_install_and_check_judge_helpers_alike() {
@@ -752,12 +795,57 @@ t69_check_before_install_says_not_installed_not_path() {
     rm -f "$HOME/.local/bin/"git-*
     OUT=$("$ROOT/install.sh" --check 2>&1); RC=$?
     assert_eq "$RC" 1
-    assert_has "$OUT" "git-credential-gtn-pass-agent is not installed in $HOME/.local/bin, which is on PATH: run ./install.sh"
-    assert_has "$OUT" "git-gtn-pass-agent is not installed in $HOME/.local/bin, which is on PATH: run ./install.sh"
+    assert_row "FAIL PATH git-credential-gtn-pass-agent is not installed in ~/.local/bin, which is on PATH"
+    assert_row "FAIL PATH git-gtn-pass-agent is not installed in ~/.local/bin, which is on PATH"
     [[ $OUT != *"is not on PATH"* ]] || fail "PATH blamed for a missing install: $OUT"
     OUT=$("$ROOT/install.sh" --check --name gcp --prefix "$o" 2>&1); RC=$?
     assert_eq "$RC" 1
-    assert_has "$OUT" "git-credential-gcp is not installed in $o/bin, and $o/bin is not on PATH: run ./install.sh --name gcp --prefix $o, then add $o/bin to PATH"
+    assert_row "FAIL PATH git-credential-gcp is not installed in $o/bin, and $o/bin is not on PATH"
+    assert_has "$OUT" "1. Add $o/bin to PATH, in your shell's startup file."
+    assert_has "$OUT" "2. Install the files; its report should end with \"Nothing to do\":"
+    assert_eq "$(todo_cmds)" "./install.sh --name gcp --prefix $o"
+}
+
+t70_install_registration_replaces_or_adds() {
+    # One value under the host's key: git config replaces it. Several: --add.
+    git config --global credential.https://github.com.helper pass-agent
+    fresh_install github.com
+    assert_has "$OUT" "1. Register the helper for github.com (replaces pass-agent under the same key):"
+    run_todo
+    assert_eq "$(git config --global --get-all credential.https://github.com.helper)" gtn-pass-agent
+    git config --global --unset-all credential.https://github.com.helper
+    git config --global --add credential.https://github.com.helper '!echo a'
+    git config --global --add credential.https://github.com.helper '!echo b'
+    OUT=$("$ROOT/install.sh" --check github.com 2>&1)
+    assert_has "$OUT" "1. Register the helper for github.com (adds it to the 2 helpers under the same key):"
+    run_todo
+    OUT=$("$ROOT/install.sh" --check github.com 2>&1); RC=$?
+    assert_eq "$RC" 0 "$OUT"
+    assert_row "warn https://github.com gtn-pass-agent runs after: !echo a !echo b; an answer from those wins"
+}
+
+t72_install_step_comes_last_and_ends_the_list() {
+    # Registrations first, the install last: its report has nothing left.
+    rm -f "$HOME/.local/bin/"git-*
+    git config --global --unset credential.https://gitlab.example.com.helper
+    OUT=$("$ROOT/install.sh" --check github.com gitlab.example.com 2>&1); RC=$?
+    assert_eq "$RC" 1
+    assert_eq "$(todo_cmds)" "git config --global credential.https://gitlab.example.com.helper gtn-pass-agent
+./install.sh github.com gitlab.example.com"
+    assert_lacks "$OUT" "Check again"
+    OUT=$(todo_cmds | bash 2>&1); RC=$?
+    assert_eq "$RC" 0 "$OUT"
+    assert_has "$OUT" "Nothing to do."
+}
+
+t71_install_colours_only_a_terminal() {
+    fresh_install
+    assert_lacks "$OUT" $'\e[' "colour in a pipe"
+    command -v script >/dev/null || skip "script (util-linux) not found"
+    OUT=$(TERM=xterm script -qec "$(printf '%q' "$ROOT/install.sh") --check" /dev/null)
+    assert_has "$OUT" $'\e[32mok' "no colour on a terminal"
+    OUT=$(NO_COLOR=1 TERM=xterm script -qec "$(printf '%q' "$ROOT/install.sh") --check" /dev/null)
+    assert_lacks "$OUT" $'\e[' "colour despite NO_COLOR"
 }
 
 # --- runner -------------------------------------------------------------
