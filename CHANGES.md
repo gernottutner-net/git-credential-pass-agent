@@ -4,6 +4,11 @@ All notable changes to this project. Versions follow [semver](https://semver.org
 
 ## [Unreleased]
 
+### 2026-11-30
+
+#### Changed
+- `install.sh`: when the helper or the command is not installed in `<prefix>/bin`, the PATH line says so ("is not installed in `<prefix>/bin`, which is on PATH: run ./install.sh") and asks to add the directory to PATH only if it is missing there. Before, `./install.sh --check` ahead of the first install reported "is not on PATH: add ~/.local/bin to PATH" even with `~/.local/bin` on PATH. The printed command carries `--name` and `--prefix` when they differ from the defaults.
+
 ### 2026-11-29
 
 #### Changed

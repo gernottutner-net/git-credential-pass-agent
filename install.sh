@@ -278,12 +278,33 @@ else
 fi
 
 # git dispatches the helper by name from PATH: registered as <name>, it runs
-# `git-credential-<name>`. Installed is not the same as found.
+# `git-credential-<name>`. Installed is not the same as found. Not installed
+# is not a PATH problem either: before the first install, or under --check,
+# the advice is to install, plus the PATH fix only if $BIN is not on PATH.
+bin_on_path() {
+    local dir
+    local -a dirs
+    IFS=: read -r -a dirs <<< "$PATH"
+    for dir in "${dirs[@]}"; do
+        [ "$dir" = / ] || dir=${dir%/}
+        [ "$dir" = "$BIN" ] && return 0
+    done
+    return 1
+}
+install_cmd=./install.sh
+[ "$NAME" = "$DEFAULT_NAME" ] || install_cmd="$install_cmd --name $NAME"
+[ "$PREFIX" = "$DEFAULT_PREFIX" ] || install_cmd="$install_cmd --prefix $(printf '%q' "$PREFIX")"
 for f in helper command; do
     c=$(label "$f")
     found_at=$(command -v "$c" 2>/dev/null || true)
     if [ "$found_at" = "$BIN/$c" ]; then
         note PATH "$c resolves to $BIN/$c"
+    elif [ ! -f "$BIN/$c" ]; then
+        if bin_on_path; then
+            miss PATH "$c is not installed in $BIN, which is on PATH: run $install_cmd"
+        else
+            miss PATH "$c is not installed in $BIN, and $BIN is not on PATH: run $install_cmd, then add $BIN to PATH"
+        fi
     elif [ -n "$found_at" ]; then
         miss PATH "$c resolves to $found_at, not $BIN/$c: put $BIN first on PATH"
     else

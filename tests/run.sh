@@ -747,6 +747,19 @@ t68_install_and_check_judge_helpers_alike() {
     done
 }
 
+t69_check_before_install_says_not_installed_not_path() {
+    local o=$T/opt
+    rm -f "$HOME/.local/bin/"git-*
+    OUT=$("$ROOT/install.sh" --check 2>&1); RC=$?
+    assert_eq "$RC" 1
+    assert_has "$OUT" "git-credential-gtn-pass-agent is not installed in $HOME/.local/bin, which is on PATH: run ./install.sh"
+    assert_has "$OUT" "git-gtn-pass-agent is not installed in $HOME/.local/bin, which is on PATH: run ./install.sh"
+    [[ $OUT != *"is not on PATH"* ]] || fail "PATH blamed for a missing install: $OUT"
+    OUT=$("$ROOT/install.sh" --check --name gcp --prefix "$o" 2>&1); RC=$?
+    assert_eq "$RC" 1
+    assert_has "$OUT" "git-credential-gcp is not installed in $o/bin, and $o/bin is not on PATH: run ./install.sh --name gcp --prefix $o, then add $o/bin to PATH"
+}
+
 # --- runner -------------------------------------------------------------
 
 filter=${1:-}
