@@ -4,6 +4,11 @@ All notable changes to this project. Versions follow [semver](https://semver.org
 
 ## [Unreleased]
 
+### 2026-12-05
+
+#### Added
+- README "Security model and limits" and docs/design.md, "What an agent sees": in normal use the token passes from the helper to git through a pipe and an agent sees only git's output; the agent runs as the user, so `pass show`, `git credential fill` or the helper run by hand would print it, and only the agent rules stop that. Tests asserting the token is absent from the output of git and `check`, and the behaviour of git's trace variables, are marked TODO.
+
 ## [0.2.0] - 2026-12-01 — A fancy install to-do list
 
 ### 2026-12-01

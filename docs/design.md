@@ -18,6 +18,7 @@ Why git-credential-pass-agent works the way it does. Setup and use are in the [R
   - [Only the first line is the token](#only-the-first-line-is-the-token)
   - [No https-only restriction yet](#no-https-only-restriction-yet)
 - [git gtn-pass-agent check](#git-gtn-pass-agent-check)
+- [What an agent sees](#what-an-agent-sees)
 - [install.sh](#installsh)
 - [Facts established by testing](#facts-established-by-testing)
 
@@ -98,6 +99,12 @@ Answering only for `protocol=https` would be defence in depth, but it needs a co
 - It proves authentication with `git push --dry-run --no-verify`: a public repository answers `git ls-remote` anonymously, so only a push proves the token works. A dry run changes nothing. A rejected push still proves authentication; a 403 means a read-only token or missing push permission, and is a warning [t32].
 - A remote URL with a password in it fails and is shown redacted [t42].
 
+## What an agent sees
+
+In normal use, nothing: the helper hands the token to git on its stdout, git reads it through a pipe and sends it to the remote, and an agent sees only git's output. `check` prints the length. TODO: no test yet asserts that the token is absent from the output of `git push`, `git ls-remote` and `check`; until one does, this is design intent, not an established fact. Whether git's trace variables (`GIT_TRACE_CURL` and others) hide the token is also untested (TODO).
+
+The boundary is the helper's output, not the operating system. The agent runs as the user, with the same store and gpg-agent, and anything that asks for the token directly gets it in clear: `git credential fill` and the helper run by hand both print it [t13, t22], and so does `pass show`. Principles 2 and 3 make that unnecessary; the agent rules forbid it. Enforcing it would need a separation the agent cannot reach past, such as another OS user or a gpg key that asks for confirmation on every decrypt. That is outside this project.
+
 ## install.sh
 
 It copies files and reports; it never edits `~/.gitconfig` or `~/.claude/CLAUDE.md` [t52]. Registrations and imports are workstation state, and a script changing them is a repository changing the machine without a decision. Hosts are arguments, not a built-in list. The installed commands are named `git-credential-gtn-pass-agent` and `git-gtn-pass-agent`, not after the project: `pass-agent` is a name another tool could plausibly use, and the registration holds only a name: git runs the first `git-credential-<name>` in its exec path or on PATH [t25]. It overwrites only earlier copies of this project, recognised by the project URL every file carries [t56]. A file without it, a symlink or a directory at one of the three paths stops the whole install before anything is copied [t57, t58]: a half-installed pair of scripts from two versions would be worse than none. A replaced copy gets no backup; the report shows the old and new version. `--check` compares the installed copies with the checkout and copies nothing [t51].
@@ -120,5 +127,6 @@ On git 2.34.1, with fake stores and tokens:
 - A clone run inside a repository got no token: git points it at the new repository's config [t23].
 - `git clone -c credential.passEntry=<entry> <url>` authenticates and keeps the entry in the new clone's config [t10].
 - A helper's exit code does not abort git [t14].
+- `git credential fill` and the helper run directly print the token in clear [t13, t22].
 - git calls `store` after a successful authentication [t24].
 - A helper registered by name runs as the first `git-credential-<name>` found, in git's exec path before PATH and then in PATH order; further words in the value are passed on before the operation [t25].
